@@ -37,6 +37,7 @@ pub mod session_suggestions;
 mod socket_folder_watcher;
 pub mod styled_snapshot;
 mod terminal_bytes;
+mod terminal_output;
 mod thread_bus;
 mod ui;
 
