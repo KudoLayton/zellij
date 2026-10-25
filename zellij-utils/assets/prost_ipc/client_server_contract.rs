@@ -2161,6 +2161,8 @@ pub struct Options {
     pub redact_diagnostics: ::core::option::Option<bool>,
     #[prost(bool, optional, tag = "91")]
     pub nested_session_host_check: ::core::option::Option<bool>,
+    #[prost(string, optional, tag="93")]
+    pub conpty_provider: ::core::option::Option<::prost::alloc::string::String>,
 }
 /// Pane-targeting action messages
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]

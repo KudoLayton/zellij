@@ -1233,6 +1233,9 @@ impl From<crate::input::options::Options>
             }),
             hidden_bars_notification: options.hidden_bars_notification,
             mode_hints_when_bars_hidden: options.mode_hints_when_bars_hidden,
+            conpty_provider: options
+                .conpty_provider
+                .map(|provider| provider.as_str().to_owned()),
             show_startup_tips: options.show_startup_tips,
             redact_diagnostics: options.redact_diagnostics,
             show_release_notes: options.show_release_notes,
@@ -1400,6 +1403,14 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Options>
             dangerously_enable_paste_buffer_read: options.dangerously_enable_paste_buffer_read,
             session_indicator: options.session_indicator,
             swap_layout_notification: options.swap_layout_notification,
+            conpty_provider: options
+                .conpty_provider
+                .map(|provider| {
+                    provider
+                        .parse::<crate::input::options::ConptyProvider>()
+                        .map_err(|e| anyhow!(e))
+                })
+                .transpose()?,
             on_quit: options
                 .on_quit
                 .map(|on_quit| {

@@ -476,3 +476,7 @@ web_sharing "disabled"
 // Whether to show the current mode's keys in a corner while the bar that would show them is hidden
 // default is true
 // mode_hints_when_bars_hidden false
+
+// Windows only: system (default) or bundled (requires an installed trusted ConPTY pair).
+// Applies to new sessions only; ignored on other platforms.
+// conpty_provider "system"
