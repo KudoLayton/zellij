@@ -2159,6 +2159,8 @@ pub struct Options {
     pub show_setup_screen: ::core::option::Option<bool>,
     #[prost(bool, optional, tag = "90")]
     pub redact_diagnostics: ::core::option::Option<bool>,
+    #[prost(string, optional, tag="91")]
+    pub conpty_provider: ::core::option::Option<::prost::alloc::string::String>,
 }
 /// Pane-targeting action messages
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
