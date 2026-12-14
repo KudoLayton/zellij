@@ -329,6 +329,7 @@ pub struct ParseOutput {
     /// in the keyboard-parser path, because the residue scrubber
     /// strips all OSC bytes before the keyboard parser sees them.
     pub desktop_notifications: Vec<Vec<u8>>,
+    pub drag_and_drop: Vec<Vec<u8>>,
     /// Residue bytes that were not classified as host replies. These are
     /// the bytes the caller should feed to the keyboard parser.
     pub residue: Vec<u8>,
@@ -690,6 +691,12 @@ impl StdinAnsiParser {
                     // the keyboard parser runs. Other OSCs are
                     // classified into `HostReply` for cached-state
                     // refinement.
+                    if let Some(packet) = payload.strip_prefix(b"72;") {
+                        if packet.len() <= 4096 + 256 {
+                            out.drag_and_drop.push(packet.to_vec());
+                        }
+                        continue;
+                    }
                     if payload.starts_with(b"99;") {
                         out.desktop_notifications
                             .push(payload.get(3..).unwrap_or_default().to_vec());

@@ -2992,7 +2992,7 @@ impl MouseHandler {
         Ok(MouseEffect::pane_resized())
     }
 
-    pub(super) fn get_pane_at<'a>(
+    pub(crate) fn get_pane_at<'a>(
         tab: &'a mut Tab,
         point: &Position,
         search_selectable: bool,

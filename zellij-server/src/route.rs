@@ -3638,6 +3638,14 @@ pub(crate) fn route_thread_main(
                                 to_server.send(ServerInstruction::DetachSession(client_ids, None));
                             should_break = true;
                         },
+                        ClientToServerMsg::DragAndDrop(ref packet) => {
+                            let _ = send_to_screen_or_retry_queue!(
+                                senders,
+                                ScreenInstruction::DragAndDrop(packet.clone(), client_id),
+                                instruction,
+                                retry_queue
+                            );
+                        },
                         ClientToServerMsg::DesktopNotificationResponse { ref raw_bytes } => {
                             let _ = send_to_screen_or_retry_queue!(
                                 senders,

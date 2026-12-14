@@ -42,6 +42,7 @@ message ClientToServerMsg {
     ClipboardPasteSupportMsg clipboard_paste_support = 37;
     SubscribeToEventsMsg subscribe_to_events = 38;
     SetWebSharingMsg set_web_sharing = 39;
+    bytes drag_and_drop = 40;
   }
   reserved 14, 15;
 }
