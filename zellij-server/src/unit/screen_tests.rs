@@ -14249,6 +14249,149 @@ fn focus_events_written_to_pane(tty_stdin_bytes: &TtyStdinBytes, terminal_id: u3
 }
 
 #[test]
+fn osc_72_routes_only_to_the_hovered_floating_pane() {
+    let (mut screen, capture) = create_new_screen_with_forward_capture(Size {
+        cols: 100,
+        rows: 40,
+    });
+    new_tab(&mut screen, 1, 0);
+    *screen.character_cell_size.borrow_mut() = Some(SizeInPixels {
+        width: 9,
+        height: 20,
+    });
+    let tab = screen.get_active_tab_mut(1).unwrap();
+    tab.new_pane(
+        PaneId::Terminal(2),
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::Floating(Some(FloatingPaneCoordinates {
+            x: Some(PercentOrFixed::Fixed(10)),
+            y: Some(PercentOrFixed::Fixed(5)),
+            width: Some(PercentOrFixed::Fixed(50)),
+            height: Some(PercentOrFixed::Fixed(20)),
+            pinned: None,
+            borderless: Some(false),
+            border_style: None,
+        })),
+        Some(1),
+        None,
+    )
+    .unwrap();
+    for id in [1, 2] {
+        tab.handle_pty_bytes(id, b"\x1b]72;t=a;text/uri-list\x1b\\".to_vec())
+            .unwrap();
+    }
+    let pane = tab.get_pane_with_id(PaneId::Terminal(2)).unwrap();
+    let (x, y) = (pane.get_content_x() + 2, pane.get_content_y() + 3);
+    let _ = capture.drain_pty_writes();
+    let hover = format!("t=m:x={x}:y={y}:X={}:Y={}:o=1;text/uri-list", x * 9, y * 20);
+    screen.handle_dnd(1, hover.as_bytes()).unwrap();
+    assert_eq!(
+        capture.drain_pty_writes(),
+        vec![(
+            b"\x1b]72;t=m:x=2:y=3:X=18:Y=60:o=1;text/uri-list\x1b\\".to_vec(),
+            2
+        )]
+    );
+    screen
+        .handle_dnd(1, b"t=m:x=2:y=2:o=1;text/uri-list")
+        .unwrap();
+    assert_eq!(
+        capture.drain_pty_writes(),
+        vec![
+            (b"\x1b]72;t=m:x=-1:y=-1\x1b\\".to_vec(), 2),
+            (b"\x1b]72;t=m:x=2:y=2:o=1;text/uri-list\x1b\\".to_vec(), 1),
+        ]
+    );
+    screen.handle_dnd(1, b"t=r:x=1:m=1;YWJj").unwrap();
+    assert!(
+        capture.drain_pty_writes().is_empty(),
+        "hover cannot receive paths"
+    );
+    screen
+        .handle_dnd(1, b"t=M:x=2:y=2:o=1;text/uri-list")
+        .unwrap();
+    assert!(
+        capture.drain_pty_writes().is_empty(),
+        "drop requires acceptance"
+    );
+    screen
+        .get_active_tab_mut(1)
+        .unwrap()
+        .handle_pty_bytes(1, b"\x1b]72;t=m:o=1;text/uri-list\x07".to_vec())
+        .unwrap();
+    screen
+        .handle_dnd(1, b"t=M:x=2:y=2:o=1;text/uri-list")
+        .unwrap();
+    screen
+        .get_active_tab_mut(1)
+        .unwrap()
+        .handle_pty_bytes(1, b"\x1b]72;t=r:x=1\x07".to_vec())
+        .unwrap();
+    let _ = capture.drain_pty_writes();
+    screen.handle_dnd(1, b"t=r:x=1:m=1;YWJj\x1b[31m").unwrap();
+    screen.handle_dnd(1, b"t=r:x=1:m=1;YWJj").unwrap();
+    screen.handle_dnd(1, b"t=r:x=1:m=0").unwrap();
+    screen.handle_dnd(1, b"t=r:x=1:m=1;YWJj").unwrap();
+    assert_eq!(
+        capture.drain_pty_writes(),
+        vec![
+            (b"\x1b]72;t=r:x=1:m=1;YWJj\x1b\\".to_vec(), 1),
+            (b"\x1b]72;t=r:x=1:m=0\x1b\\".to_vec(), 1),
+        ]
+    );
+}
+
+#[test]
+fn osc_72_registration_and_drag_are_client_scoped() {
+    let (mut screen, capture) = create_new_screen_with_forward_capture(Size {
+        cols: 100,
+        rows: 40,
+    });
+    new_tab(&mut screen, 1, 0);
+    screen.active_tab_ids.insert(2, 0);
+    screen
+        .get_active_tab_mut(1)
+        .unwrap()
+        .handle_pty_bytes(1, b"\x1b]72;t=o:x=1\x07".to_vec())
+        .unwrap();
+    let mut output = crate::output::Output::default();
+    screen.sync_visible_panes(&mut output);
+    assert!(screen.pending_client_vte_instructions[&1]
+        .join("")
+        .contains("72;t=o:x=1"));
+    screen.pending_client_vte_instructions.clear();
+    let _ = capture.drain_pty_writes();
+    screen.handle_dnd(1, b"t=o:x=3:y=4").unwrap();
+    screen.handle_dnd(2, b"t=o:x=3:y=4").unwrap();
+    assert_eq!(
+        capture.drain_pty_writes(),
+        vec![(b"\x1b]72;t=o:x=3:y=4\x1b\\".to_vec(), 1)]
+    );
+    let offer = concat!(
+        "\x1b]72;t=o:o=3;text/uri-list\x1b\\",
+        "\x1b]72;t=p:x=0:m=1;YWJj\x1b\\",
+        "\x1b]72;m=0;ZGVm\x1b\\"
+    );
+    screen
+        .get_active_tab_mut(1)
+        .unwrap()
+        .handle_pty_bytes(1, offer.as_bytes().to_vec())
+        .unwrap();
+    screen.sync_visible_panes(&mut output);
+    assert!(screen.pending_client_vte_instructions[&1]
+        .join("")
+        .contains("m=0;ZGVm"));
+    assert!(!screen.pending_client_vte_instructions.contains_key(&2));
+    screen.handle_dnd(2, b"t=e:x=4:y=0").unwrap();
+    assert!(capture.drain_pty_writes().is_empty());
+    screen.handle_dnd(1, b"t=e:x=4:y=0").unwrap();
+    assert_eq!(capture.drain_pty_writes().len(), 1);
+}
+
+#[test]
 fn host_focus_changes_are_forwarded_to_the_active_pane() {
     let size = Size {
         cols: 121,

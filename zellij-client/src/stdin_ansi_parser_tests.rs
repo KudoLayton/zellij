@@ -363,6 +363,26 @@ fn partial_osc_overflow_falls_back_to_residue() {
 }
 
 #[test]
+fn osc_72_split_packets_never_become_keyboard_input() {
+    let mut parser = StdinAnsiParser::new();
+    let mut packets = vec![];
+    let data = "A".repeat(4096);
+    let stream = format!("\x1b]72;t=r:x=1:m=1;{data}\x1b\\\x1b]72;t=r:x=1:m=0\x07");
+    for chunk in stream.as_bytes().chunks(37) {
+        let out = parser.feed(chunk);
+        assert!(out.residue.is_empty());
+        packets.extend(out.drag_and_drop);
+    }
+    assert_eq!(
+        packets,
+        vec![
+            format!("t=r:x=1:m=1;{data}").into_bytes(),
+            b"t=r:x=1:m=0".to_vec()
+        ]
+    );
+}
+
+#[test]
 fn osc_99_routes_into_desktop_notifications() {
     // OSC 99 is the desktop-notification response. It must surface in
     // ParseOutput.desktop_notifications (where the stdin handler routes
