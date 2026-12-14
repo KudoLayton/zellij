@@ -2159,7 +2159,7 @@ pub struct Options {
     pub show_setup_screen: ::core::option::Option<bool>,
     #[prost(bool, optional, tag = "90")]
     pub redact_diagnostics: ::core::option::Option<bool>,
-    #[prost(string, optional, tag="91")]
+    #[prost(string, optional, tag = "91")]
     pub conpty_provider: ::core::option::Option<::prost::alloc::string::String>,
 }
 /// Pane-targeting action messages
@@ -3990,7 +3990,7 @@ impl AppStartupMode {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ClientToServerMsg {
-    #[prost(oneof = "client_to_server_msg::Message", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39")]
+    #[prost(oneof = "client_to_server_msg::Message", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40")]
     pub message: ::core::option::Option<client_to_server_msg::Message>,
 }
 /// Nested message and enum types in `ClientToServerMsg`.
@@ -4071,6 +4071,8 @@ pub mod client_to_server_msg {
         SubscribeToEvents(super::SubscribeToEventsMsg),
         #[prost(message, tag = "39")]
         SetWebSharing(super::SetWebSharingMsg),
+        #[prost(bytes, tag = "40")]
+        DragAndDrop(::prost::alloc::vec::Vec<u8>),
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
