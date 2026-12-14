@@ -639,6 +639,9 @@ pub trait Pane {
     fn drain_clipboard_update(&mut self) -> Option<String> {
         None
     }
+    fn dnd(&mut self) -> Option<&mut crate::panes::dnd::PaneState> {
+        None
+    }
     fn drain_desktop_notifications(&mut self) -> Vec<PendingNotification> {
         vec![]
     }

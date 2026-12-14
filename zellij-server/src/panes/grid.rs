@@ -993,6 +993,7 @@ pub struct Grid {
     pub pending_osc7_cwd: Option<std::path::PathBuf>,
     pub pending_prompt_return: bool,
     pub pending_desktop_notifications: Vec<PendingNotification>,
+    pub(crate) dnd: super::dnd::PaneState,
     notification_tracker: NotificationTracker,
     /// Whitelisted host-terminal queries intercepted from the app running
     /// in this pane (CSI 14t / 16t pixel-dim queries, OSC 10;? / 11;? /
@@ -1389,6 +1390,7 @@ impl Grid {
             pending_osc7_cwd: None,
             pending_prompt_return: false,
             pending_desktop_notifications: Vec::new(),
+            dnd: Default::default(),
             notification_tracker: NotificationTracker::default(),
             pending_forwarded_queries: Vec::new(),
             pending_nested_session_messages: Vec::new(),
@@ -3135,6 +3137,7 @@ impl Grid {
         self.should_render = true;
     }
     pub fn reset_terminal_state(&mut self) {
+        self.dnd = Default::default();
         if let Some(alternate_screen_state) = self.alternate_screen_state.as_mut() {
             alternate_screen_state.kitty_grid.clear_all_placements();
         }
@@ -5460,6 +5463,10 @@ impl Perform for Grid {
                 // TBD - reset text cursor color - currently unimplemented
             },
 
+            b"72" if (2..=3).contains(&params.len()) => {
+                self.dnd
+                    .application(params[1], params.get(2).copied().unwrap_or_default());
+            },
             b"99" => {
                 if params.len() > 1 {
                     let payload = params
@@ -5673,6 +5680,7 @@ impl Perform for Grid {
                             self.bracketed_paste_mode = false;
                         },
                         1049 => {
+                            self.dnd = Default::default();
                             if let Some(mut alternate_screen_state) =
                                 self.alternate_screen_state.take()
                             {
