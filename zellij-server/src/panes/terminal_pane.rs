@@ -1042,6 +1042,9 @@ impl Pane for TerminalPane {
         self.grid.pending_clipboard_update.take()
     }
 
+    fn dnd(&mut self) -> Option<&mut crate::panes::dnd::PaneState> {
+        Some(&mut self.grid.dnd)
+    }
     fn drain_desktop_notifications(&mut self) -> Vec<PendingNotification> {
         self.grid.pending_desktop_notifications.drain(..).collect()
     }
