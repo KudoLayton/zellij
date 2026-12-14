@@ -39,6 +39,7 @@ message ClientToServerMsg {
     FontFamiliesMsg font_families = 32;
     RequestSessionAttentionMsg request_session_attention = 33;
     PeerAttentionChangedMsg peer_attention_changed = 34;
+    bytes drag_and_drop = 35;
   }
 }
 

@@ -276,6 +276,10 @@ impl InputHandler {
                         self.handle_stdin_ansi_instruction(ansi_instruction);
                     }
                 },
+                Ok((InputInstruction::DragAndDrop(packet), _)) => {
+                    self.os_input
+                        .send_to_server(ClientToServerMsg::DragAndDrop(packet));
+                },
                 Ok((InputInstruction::DesktopNotificationResponse(raw_bytes), _error_context)) => {
                     self.os_input
                         .send_to_server(ClientToServerMsg::DesktopNotificationResponse {

@@ -221,6 +221,7 @@ pub enum ClientToServerMsg {
         scrollback: Option<usize>,
         ansi: bool,
     },
+    DragAndDrop(Vec<u8>),
     DesktopNotificationResponse {
         raw_bytes: Vec<u8>,
     },

@@ -141,6 +141,9 @@ impl From<ClientToServerMsg> for ProtoClientToServerMsg {
                 scrollback: scrollback.map(|s| s as u32),
                 ansi,
             }),
+            ClientToServerMsg::DragAndDrop(packet) => {
+                client_to_server_msg::Message::DragAndDrop(packet)
+            },
             ClientToServerMsg::DesktopNotificationResponse { raw_bytes } => {
                 client_to_server_msg::Message::DesktopNotificationResponse(
                     DesktopNotificationResponseMsg { raw_bytes },
@@ -357,6 +360,9 @@ impl TryFrom<ProtoClientToServerMsg> for ClientToServerMsg {
                     scrollback: msg.scrollback.map(|s| s as usize),
                     ansi: msg.ansi,
                 })
+            },
+            Some(client_to_server_msg::Message::DragAndDrop(packet)) => {
+                Ok(ClientToServerMsg::DragAndDrop(packet))
             },
             Some(client_to_server_msg::Message::DesktopNotificationResponse(msg)) => {
                 Ok(ClientToServerMsg::DesktopNotificationResponse {

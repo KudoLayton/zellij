@@ -41,6 +41,7 @@ use crate::route::NotificationEnd;
 use crate::SharedKeybinds;
 
 mod attention;
+mod dnd;
 mod popups;
 
 use log::{debug, warn};
@@ -1106,6 +1107,7 @@ pub enum ScreenInstruction {
     NotifyPaneClosedToSubscribers {
         pane_id: zellij_utils::data::PaneId,
     },
+    DragAndDrop(Vec<u8>, ClientId),
     DesktopNotificationResponse(Vec<u8>, ClientId),
     UpdateBackgroundPluginSubscriptions(PluginId, ClientId, HashSet<EventType>),
     ClearHintTextCache,
@@ -1569,6 +1571,7 @@ impl From<&ScreenInstruction> for ScreenContext {
             },
             ScreenInstruction::ClearPluginHighlights { .. } => ScreenContext::ClearPluginHighlights,
             ScreenInstruction::ClearAllPluginHighlights(..) => ScreenContext::ClearPluginHighlights,
+            ScreenInstruction::DragAndDrop(..) => ScreenContext::DragAndDrop,
             ScreenInstruction::DesktopNotificationResponse(..) => {
                 ScreenContext::DesktopNotificationResponse
             },
@@ -1939,6 +1942,7 @@ pub(crate) struct Screen {
     client_kitty_host_state: Rc<RefCell<HashMap<ClientId, HostKittyState>>>,
     structured_render_clients: Rc<RefCell<HashMap<ClientId, StructuredClientState>>>,
     pending_client_vte_instructions: HashMap<ClientId, Vec<String>>,
+    dnd: HashMap<ClientId, dnd::ClientState>,
     terminal_emulator_colors: Rc<RefCell<Palette>>,
     terminal_emulator_color_codes: Rc<RefCell<HashMap<usize, String>>>,
     connected_clients: Rc<RefCell<HashMap<ClientId, bool>>>, // bool -> is_web_client
@@ -2302,6 +2306,7 @@ impl Screen {
             client_kitty_host_state: Rc::new(RefCell::new(HashMap::new())),
             structured_render_clients: Rc::new(RefCell::new(HashMap::new())),
             pending_client_vte_instructions: HashMap::new(),
+            dnd: HashMap::new(),
             style: client_attributes.style,
             connected_clients: Rc::new(RefCell::new(HashMap::new())),
             client_display_slots: Rc::new(RefCell::new(HashMap::new())),
@@ -5615,6 +5620,7 @@ impl Screen {
                 }
             }
 
+            self.sync_visible_panes(&mut output);
             for (client_id, vte_instructions) in self.pending_client_vte_instructions.drain() {
                 for vte_instruction in vte_instructions {
                     output.add_post_vte_instruction_to_multiple_clients(
@@ -5689,15 +5695,6 @@ impl Screen {
                     self.active_tab_ids.keys().copied(),
                     "\u{7}", // ANSI BEL
                 );
-            }
-
-            for (client_id, tab_index) in &self.active_tab_ids {
-                if self.watcher_clients.contains_key(client_id) {
-                    continue;
-                }
-                if let Some(tab) = self.tabs.get(tab_index) {
-                    output.set_kitty_visible_panes(*client_id, tab.kitty_visible_pane_ids());
-                }
             }
 
             let mut has_osc7_update = false;
@@ -6651,6 +6648,8 @@ impl Screen {
     }
 
     pub fn remove_client(&mut self, client_id: ClientId) -> Result<()> {
+        self.cancel_dnd(client_id);
+        self.dnd.remove(&client_id);
         let err_context = || format!("failed to remove client {client_id}");
         self.highest_client_id_seen = self.highest_client_id_seen.max(client_id);
 
@@ -15361,6 +15360,9 @@ pub(crate) fn screen_thread_main(
                     tab.clear_all_plugin_highlights(plugin_id);
                 }
                 screen.render(None)?;
+            },
+            ScreenInstruction::DragAndDrop(packet, client_id) => {
+                screen.handle_dnd(client_id, &packet).non_fatal();
             },
             ScreenInstruction::DesktopNotificationResponse(raw_bytes, client_id) => {
                 if let Some(response) = denormalize_notification_response(&raw_bytes) {

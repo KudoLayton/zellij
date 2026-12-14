@@ -60,7 +60,8 @@ static ASYNC_RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
 use std::sync::OnceLock;
 
 const ENTER_ALTERNATE_SCREEN: &str = "\u{1b}[?1049h";
-const EXIT_ALTERNATE_SCREEN: &str = "\u{1b}[?1049l";
+// Release any pane's OSC 72 registrations before returning to the parent shell.
+const EXIT_ALTERNATE_SCREEN: &str = "\x1b]72;t=o:x=2\x1b\\\x1b]72;t=A\x1b\\\u{1b}[?1049l";
 const ENABLE_BRACKETED_PASTE: &str = "\u{1b}[?2004h";
 const ENABLE_FOCUS_REPORTING: &str = "\u{1b}[?1004h";
 const DISABLE_FOCUS_REPORTING: &str = "\u{1b}[?1004l";
@@ -626,6 +627,7 @@ pub(crate) enum InputInstruction {
     #[allow(dead_code)] // constructed in stdin_handler_windows.rs (Windows-only)
     MouseEvent(zellij_utils::input::mouse::MouseEvent),
     AnsiStdinInstructions(Vec<AnsiStdinInstruction>),
+    DragAndDrop(Vec<u8>),
     DesktopNotificationResponse(Vec<u8>),
     /// The continuous host-reply parser closed a forwarding window (barrier
     /// reply seen or timeout fired). Payload is the accumulated raw bytes

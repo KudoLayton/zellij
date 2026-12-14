@@ -162,6 +162,10 @@ pub(crate) fn stdin_loop(
                                 },
                             );
                         }
+                        for packet in parse_output.drag_and_drop {
+                            let _ =
+                                send_input_instructions.send(InputInstruction::DragAndDrop(packet));
+                        }
                         for payload in parse_output.desktop_notifications {
                             let _ = send_input_instructions
                                 .send(InputInstruction::DesktopNotificationResponse(payload));
