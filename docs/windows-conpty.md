@@ -149,6 +149,24 @@ Existing sessions remain untouched. To upgrade/remove files, first save work
 and stop the servers that use them, then move the old architecture directory
 aside and rerun the installer. Never overwrite loaded DLLs or system files.
 
+## Yazi file drag and drop in kterm
+
+Use a DnD-capable kterm and [Yazi](https://yazi-rs.github.io/docs/dnd) with
+mouse support enabled. Install the side-by-side provider above and start a
+**new** Zellij session with `conpty_provider "bundled"` in `config.kdl`.
+Reattaching to an existing server does not change its provider. In testing,
+the system provider passed Yazi's registration but did not complete a drag.
+
+- Focus the Yazi pane, then drag a file or selection to Explorer.
+- To copy files into Yazi, drag them from Explorer onto the highlighted drop
+  area in Yazi's current directory column. A pane frame is not a drop target.
+- Shift-drag remains kterm text selection.
+
+Zellij routes the local `text/uri-list` subset of Kitty OSC 72. The encoded
+list is limited to 1 MiB. No remote transfers, custom drag images or arbitrary
+MIME types are relayed. Only drag from trusted applications: the application
+supplies the outgoing paths. Zellij does not copy the files itself.
+
 ## Verification
 
 Installer integration checks use temporary Cargo-style and release-style
