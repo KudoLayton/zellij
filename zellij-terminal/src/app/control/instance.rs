@@ -137,9 +137,15 @@ impl Instance {
             control,
             listeners,
         } = self;
-        let guard = os::Guard::new(&control);
-        spawn_answering(listeners, handle.clone())?;
-        guard.start(&control, handle)?;
+        #[cfg(windows)]
+        let guard = os::Guard::serve(listeners, handle)?;
+        #[cfg(not(windows))]
+        let guard = {
+            let guard = os::Guard::new(&control);
+            spawn_answering(listeners, handle.clone())?;
+            guard.start(&control, handle)?;
+            guard
+        };
         Ok(Holder {
             _lock,
             control,

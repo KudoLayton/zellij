@@ -9,7 +9,9 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io;
+use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -100,11 +102,65 @@ impl<T> Pairing<T> {
 /// Accepts the request and reply halves of connections on their two listeners and hands out each
 /// connection once both of its halves are there, request half first.
 pub fn accept_pairs(requests: Listener, replies: Listener) -> mpsc::Receiver<(Stream, Stream)> {
+    start_accepting(requests, replies, None)
+}
+
+/// Owns the listening threads of an endpoint that can be rebound in this process.
+/// Dropping only the receiver cannot wake either listener blocked in ConnectNamedPipe.
+#[derive(Default)]
+pub struct AcceptGuard {
+    stopping: Arc<AtomicBool>,
+    workers: Vec<std::thread::JoinHandle<()>>,
+}
+
+impl AcceptGuard {
+    pub fn listen(
+        requests: Listener,
+        replies: Listener,
+    ) -> (Self, mpsc::Receiver<(Stream, Stream)>) {
+        let mut guard = Self::default();
+        let connections = start_accepting(requests, replies, Some(&mut guard));
+        (guard, connections)
+    }
+}
+
+impl Drop for AcceptGuard {
+    fn drop(&mut self) {
+        self.stopping.store(true, Ordering::Release);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        // Retry if cancellation raced the gap between checking the flag and accepting.
+        while self.workers.iter().any(|worker| !worker.is_finished()) {
+            for worker in &self.workers {
+                if !worker.is_finished() {
+                    // SAFETY: the JoinHandle owns this thread handle throughout the call.
+                    unsafe {
+                        windows_sys::Win32::System::IO::CancelSynchronousIo(worker.as_raw_handle())
+                    };
+                }
+            }
+            if Instant::now() >= deadline {
+                log::warn!("Timed out stopping named pipe listeners");
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        for worker in self.workers.drain(..) {
+            let _ = worker.join();
+        }
+    }
+}
+
+fn start_accepting(
+    requests: Listener,
+    replies: Listener,
+    mut guard: Option<&mut AcceptGuard>,
+) -> mpsc::Receiver<(Stream, Stream)> {
     let (paired, connections) = mpsc::channel();
     let pairing = Arc::new(Mutex::new(Pairing::default()));
     for (half, listener) in [(Half::Request, requests), (Half::Reply, replies)] {
         let pairing = pairing.clone();
         let paired = paired.clone();
+        let stopping = guard.as_ref().map(|g| g.stopping.clone());
         let accepting = std::thread::Builder::new()
             .name(match half {
                 Half::Request => "pipe_requests".to_owned(),
@@ -112,8 +168,10 @@ pub fn accept_pairs(requests: Listener, replies: Listener) -> mpsc::Receiver<(St
             })
             .spawn(move || {
                 use interprocess::local_socket::traits::Listener as _;
-                loop {
+                let stopped = || stopping.as_ref().is_some_and(|s| s.load(Ordering::Acquire));
+                while !stopped() {
                     let stream = match listener.accept() {
+                        _ if stopped() => return,
                         Ok(stream) => stream,
                         Err(e) => {
                             log::error!("failed to accept a connection: {}", e);
@@ -136,8 +194,13 @@ pub fn accept_pairs(requests: Listener, replies: Listener) -> mpsc::Receiver<(St
                     }
                 }
             });
-        if let Err(e) = accepting {
-            log::error!("failed to start accepting connections: {}", e);
+        match accepting {
+            Ok(worker) => {
+                if let Some(guard) = guard.as_mut() {
+                    guard.workers.push(worker);
+                }
+            },
+            Err(e) => log::error!("failed to start accepting connections: {}", e),
         }
     }
     connections
@@ -323,6 +386,26 @@ mod tests {
             &answered, b"pong",
             "the answer reaches the client that asked (#5740)"
         );
+    }
+
+    #[test]
+    fn dropping_the_guard_releases_both_listeners_even_after_a_partial_connection() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("control");
+        for connect_request in [false, true, false] {
+            let (guard, connections) = AcceptGuard::listen(
+                crate::consts::ipc_bind(&path).unwrap(),
+                crate::consts::ipc_bind_reply(&path).unwrap(),
+            );
+            if connect_request {
+                drop(crate::consts::ipc_connect(&path).unwrap());
+            }
+            drop(guard);
+            assert!(matches!(
+                connections.try_recv(),
+                Err(mpsc::TryRecvError::Disconnected)
+            ));
+        }
     }
 
     #[test]

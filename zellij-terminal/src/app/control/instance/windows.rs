@@ -1,19 +1,26 @@
 use std::path::Path;
 
-use crate::app::control::instance::Handler;
+use crate::app::control::instance::{answer, Handler};
+use crate::app::control::ipc::Listeners;
+use zellij_utils::pipe_pairs::AcceptGuard;
 
-pub struct Guard;
+pub struct Guard(Option<AcceptGuard>);
 
 impl Guard {
-    pub fn new(_control: &Path) -> Self {
-        Guard
+    pub fn serve(listeners: Listeners, handle: Handler) -> std::io::Result<Self> {
+        let (guard, connections) = listeners.guarded_connections();
+        std::thread::Builder::new()
+            .name("app_control".to_owned())
+            .spawn(move || {
+                for (stream, reply) in connections {
+                    answer(stream, reply, &*handle);
+                }
+            })?;
+        Ok(Guard(Some(guard)))
     }
 
-    pub fn start(&self, _control: &Path, _handle: Handler) -> std::io::Result<()> {
-        Ok(())
-    }
-
-    pub fn release(&self, control: &Path) {
-        let _ = std::fs::remove_file(control);
+    pub fn release(&mut self, _control: &Path) {
+        // Close both named pipe listeners before Holder releases the instance lock.
+        drop(self.0.take());
     }
 }
