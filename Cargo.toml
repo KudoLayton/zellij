@@ -39,6 +39,7 @@ isahc = { workspace = true }
 
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3"
+tempfile = { workspace = true }
 
 [dev-dependencies]
 insta = "1.48"
