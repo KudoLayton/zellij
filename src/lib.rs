@@ -2,6 +2,8 @@ pub mod commands;
 mod double_click;
 #[cfg(target_os = "macos")]
 mod macos_app;
+#[cfg(bundled_conpty)]
+mod conpty;
 #[cfg(test)]
 mod tests;
 
@@ -53,6 +55,20 @@ fn main() {
     #[cfg(target_os = "macos")]
     let login_environment_problem = macos_app::adopt_login_environment();
     configure_logger();
+    // `cargo install` only copies binaries. Materialize the verified build
+    // assets beside the actual installed executable, including custom --root.
+    #[cfg(bundled_conpty)]
+    if let Err(error) = std::env::current_exe().and_then(|exe| {
+        conpty::publish(
+            exe.parent().expect("executable directory"),
+            std::env::consts::ARCH,
+            include_bytes!(concat!(env!("OUT_DIR"), "/conpty.dll")),
+            include_bytes!(concat!(env!("OUT_DIR"), "/OpenConsole.exe")),
+            include_bytes!(concat!(env!("OUT_DIR"), "/manifest.json")),
+        )
+    }) {
+        log::warn!("Could not install optional ConPTY beside Zellij: {error}");
+    }
     create_config_and_cache_folders();
     #[cfg(target_os = "macos")]
     if let Some(problem) = login_environment_problem {

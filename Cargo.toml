@@ -37,6 +37,9 @@ suggest = { workspace = true }
 thiserror = { workspace = true }
 isahc = { workspace = true }
 
+[target.'cfg(windows)'.dependencies]
+tempfile = { workspace = true }
+
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3"
 tempfile = { workspace = true }
