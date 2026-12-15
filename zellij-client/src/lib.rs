@@ -55,7 +55,8 @@ use std::sync::OnceLock;
 
 const ENTER_ALTERNATE_SCREEN: &str = "\u{1b}[?1049h";
 // Release any pane's OSC 72 registrations before returning to the parent shell.
-const EXIT_ALTERNATE_SCREEN: &str = "\x1b]72;t=o:x=2\x1b\\\x1b]72;t=A\x1b\\\u{1b}[?1049l";
+const RESET_DRAG_AND_DROP: &str = "\x1b]72;t=o:x=2\x1b\\\x1b]72;t=A\x1b\\";
+const EXIT_ALTERNATE_SCREEN: &str = "\u{1b}[?1049l";
 const ENABLE_BRACKETED_PASTE: &str = "\u{1b}[?2004h";
 const DISABLE_BRACKETED_PASTE: &str = "\u{1b}[?2004l";
 const EXIT_DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1000);
@@ -405,7 +406,7 @@ fn exit_after_startup_error(teardown: Option<TerminalTeardown>, message: String)
                 ""
             };
             let rendered = format!(
-                "{}{}{}{}{}{}{}\r\n{}\n",
+                "{}{}{}{}{RESET_DRAG_AND_DROP}{}{}{}\r\n{}\n",
                 kitty_exit,
                 DISABLE_BRACKETED_PASTE,
                 DISABLE_HOST_THEME_NOTIFY,
@@ -2052,7 +2053,7 @@ fn terminal_teardown_message(
         ""
     };
     format!(
-        "{}{}{}{}{}{}{}{}{}{}\n",
+        "{}{}{}{}{RESET_DRAG_AND_DROP}{}{}{}{}{}{}\n",
         kitty_exit,
         DISABLE_BRACKETED_PASTE,
         DISABLE_HOST_THEME_NOTIFY,
@@ -2068,3 +2069,19 @@ fn terminal_teardown_message(
 
 #[cfg(test)]
 mod unit;
+
+#[test]
+fn drag_registration_is_released_before_restoring_terminal_modes() {
+    for aware in [false, true] {
+        let message = terminal_teardown_message("", 24, false, aware);
+        let mode = if aware {
+            DISABLE_GRAPHEME_CLUSTER_MODE
+        } else {
+            ""
+        };
+        assert!(message.contains(&format!(
+            "{RESET_DRAG_AND_DROP}{mode}{EXIT_ALTERNATE_SCREEN}"
+        )));
+        assert_eq!(message.matches(RESET_DRAG_AND_DROP).count(), 1);
+    }
+}
