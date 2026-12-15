@@ -7,6 +7,17 @@ use zellij_utils::pipe_pairs;
 
 pub struct Replies(Listener);
 
+impl super::Listeners {
+    pub(crate) fn guarded_connections(
+        self,
+    ) -> (
+        pipe_pairs::AcceptGuard,
+        std::sync::mpsc::Receiver<(Stream, Stream)>,
+    ) {
+        pipe_pairs::AcceptGuard::listen(self.listener, self.replies.0)
+    }
+}
+
 impl Replies {
     pub fn bind(path: &Path) -> Result<Self> {
         zellij_utils::consts::ipc_bind_reply(path)
