@@ -1,5 +1,19 @@
 # Windows stability integration
 
+## 0.47.0 rebase (2026-12-16, Windows x64)
+
+The 28 fork commits from `f8513ff7a` were replayed on `zellij-org/zellij` main
+`8d45119c74ea858af79cc68da0b04d5654c3f67b`, without a merge commit. The IPC
+fields for `drag_and_drop` and `conpty_provider` now use 40 and 91 respectively;
+restart older clients and servers together. See [provider selection](docs/windows-conpty.md)
+for upstream DLL overrides and opt-in PATH discovery.
+
+- `cargo build --locked -p zellij --bin zellij --no-default-features --features terminal,vendored_curl,web_server_capability` passed using the pinned local NuGet archive and repository plugin assets. `--version` returned `zellij 0.47.0`; `--help` and `scripts/test-cargo-conpty.ps1` passed.
+- Focused Windows tests passed for Unicode and console restoration, ConPTY workers and process lifetime, IPC restart, watcher teardown, configuration, SIXEL (34), ANSI parsing (106) and OSC 72 routing. The installer checks covered two layouts and rejection of invalid inputs.
+- The graphics diagnostic observed exact SIXEL transport with the pinned ConPTY pair, not with system ConPTY. A real `ya env` process detected SIXEL with simulated terminal replies. This was not a visual Yazi or desktop drag-and-drop test. No release installation or full workspace test was performed for this rebase.
+
+## Historical validation before the 0.47.0 rebase
+
 Optional graphics transport work is tracked separately: [side-by-side ConPTY installation and rollback](docs/windows-conpty.md), [diagnostic evidence and remaining UI checks](windows-graphics-diagnostic.md). The stability results below predate that opt-in provider.
 
 Status: completed within the user-approved validation scope; the corrected default-feature build is installed. Accepted limitations remain documented below; this is not a claim of a fully green Linux integration suite or native-console UI verification.
