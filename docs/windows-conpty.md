@@ -4,8 +4,8 @@ The system ConPTY remains the default. An explicitly selected, side-by-side
 Microsoft `conpty.dll` + `OpenConsole.exe` pair can preserve SIXEL and terminal
 queries that the tested inbox implementation drops. This is **not** a guarantee
 of end-to-end image rendering. See [diagnostic evidence](../windows-graphics-diagnostic.md).
-No Yazi change, system-file replacement, automatic download, or Windows Terminal
-installation discovery is involved.
+Native Windows builds fetch the optional provider at build time. No runtime
+download, system-file replacement, or Windows Terminal discovery is involved.
 
 **Tested scope:** the `1.22.2507.30001` pair passed live preview,
 clear/repaint, split, resize, and font enlargement/restoration checks in
@@ -16,7 +16,44 @@ unverified, so treat this provider option as experimental. That host reports
 10x20 **virtual SIXEL pixels** per cell even after font changes; this is not a
 physical font-size measurement.
 
-## Obtain and install
+## Cargo build and install on Windows
+
+```powershell
+cargo build --locked
+# Or install to Cargo's bin directory:
+cargo install --path . --locked
+zellij --version  # first launch installs the embedded files
+```
+
+On Windows targeting Windows x64, x86 or ARM64, `src/conpty/prepare.ps1` uses
+Windows PowerShell to download [Microsoft.Windows.Console.ConPTY 1.25.261109001](https://www.nuget.org/packages/Microsoft.Windows.Console.ConPTY/1.25.261109001)
+from NuGet. It checks the archive SHA-256 before extracting the target's
+`conpty.dll` and `OpenConsole.exe`. The package version and hash are pinned
+together; upgrading requires updating both and retesting. The repository
+contains no provider binaries. The [license and notices](../src/conpty/licenses/)
+come from [Microsoft Terminal v1.25.3131.0](https://github.com/microsoft/terminal/tree/f88b209f1e57e1d8ca35977260c3cddacccaeb31).
+
+`cargo build` stages the pair, notices and package manifest under
+`<profile>/conpty/<arch>/`. Cargo installs only executables, so on first launch
+Zellij also creates a missing `conpty/<arch>/` beside the actual executable,
+including custom `--root` installations. The directory must be writable.
+An existing directory is **never** replaced or repaired automatically.
+Deployment does not activate the provider: select `conpty_provider "bundled"`
+and start a new session as described below.
+
+The download is cached in Cargo's `OUT_DIR`. Cargo's `--offline` only controls
+Cargo itself. For an offline build, provide the same archive (also hash-checked):
+
+```powershell
+$env:ZELLIJ_CONPTY_NUPKG = 'D:\cache\microsoft.windows.console.conpty.1.25.261109001.nupkg'
+cargo build --locked --offline
+```
+
+Set `ZELLIJ_SKIP_CONPTY_BUNDLE=1` at build time to skip both fetching and
+embedding, e.g. for a system-only build. Non-Windows hosts skip this step.
+The build-time package path is distinct from the runtime `ZELLIJ_CONPTY_DIR`.
+
+## Manual installation (custom provider or builds without bundling)
 
 1. Obtain an architecture-matched pair from a trusted Microsoft ConPTY package
    or release, retaining its original license and all applicable notices.
@@ -25,8 +62,8 @@ physical font-size measurement.
    archive necessarily contains a redistributable pair. Verify the actual
    package contents and redistribution terms; do not mix files from releases.
 2. Build/install this Zellij revision, or extract a release containing it.
-   `cargo install --path . --locked` installs the executable only, **not** the
-   optional provider. Debug builds also need current wasm plugins; follow
+   For a custom pair, install it before first launch or use a separate
+   `ZELLIJ_CONPTY_DIR`. Debug builds also need current wasm plugins; follow
    [CONTRIBUTING.md](../CONTRIBUTING.md) for the plugin build prerequisites.
    Do not replace a running executable or active provider.
 3. Run PowerShell 7 without elevation in a user-owned installation directory.
@@ -93,6 +130,14 @@ session keep its original provider. The actual `zellij.exe` must be from this
 revision; merely installing the DLLs next to an older executable has no effect.
 
 For diagnostics or immediate rollback, the parent process environment variable
+The environment-only `ZELLIJ_CONPTY_PROVIDER=auto` opts into upstream discovery:
+try the executable directory and then absolute PATH entries, ignoring duplicates.
+Use it only with a trusted PATH. Each pair must pass the same architecture and
+version checks as a bundled pair. Without a provider override, upstream's
+`ZELLIJ_CONPTY_DLL` accepts `system` or an absolute path to `conpty.dll` and
+takes precedence over KDL/CLI. Invalid explicit paths fall back to system, not PATH.
+With neither override nor configuration, this fork retains the system default.
+
 `ZELLIJ_CONPTY_PROVIDER` overrides the KDL/CLI value, including an explicit
 `system`. Remove an old override if you want the config file to decide:
 
@@ -147,7 +192,9 @@ Removing the environment variable alone does **not** roll back an explicit
 
 Existing sessions remain untouched. To upgrade/remove files, first save work
 and stop the servers that use them, then move the old architecture directory
-aside and rerun the installer. Never overwrite loaded DLLs or system files.
+aside and launch the new executable to extract its embedded pair, or run the
+manual installer before launching. For permanent removal use a build without
+bundling. Never overwrite loaded DLLs or system files.
 
 ## Yazi file drag and drop in kterm
 
@@ -169,7 +216,14 @@ supplies the outgoing paths. Zellij does not copy the files itself.
 
 ## Verification
 
-Installer integration checks use temporary Cargo-style and release-style
+Check concurrent first launch, Microsoft signatures and preservation of a
+manually managed directory using a temporary copy of a bundled build:
+
+```powershell
+./scripts/test-cargo-conpty.ps1 -ZellijExecutable target/debug/zellij.exe
+```
+
+Manual installer integration checks use temporary Cargo-style and release-style
 locations, leave the real installation untouched, and require the same trusted
 package inputs:
 
