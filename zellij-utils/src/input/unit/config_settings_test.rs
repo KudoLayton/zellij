@@ -42,6 +42,7 @@ fn every_option_set() -> Options {
         copy_clipboard: Some(Clipboard::Primary),
         copy_on_select: Some(false),
         osc8_hyperlinks: Some(false),
+        osc66_text_sizing: Some(true),
         scrollback_editor: Some(PathBuf::from("/usr/bin/vim")),
         session_name: Some("work".to_owned()),
         attach_to_session: Some(true),

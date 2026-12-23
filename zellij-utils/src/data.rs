@@ -5640,6 +5640,7 @@ setting_keys! {
     CopyClipboard => (TopLevel, "copy_clipboard", false, Text),
     CopyOnSelect => (TopLevel, "copy_on_select", false, Flag),
     Osc8Hyperlinks => (TopLevel, "osc8_hyperlinks", true, Flag),
+    Osc66TextSizing => (TopLevel, "osc66_text_sizing", false, Flag),
     ScrollbackEditor => (TopLevel, "scrollback_editor", false, Text),
     SessionName => (TopLevel, "session_name", true, Text),
     AttachToSession => (TopLevel, "attach_to_session", true, Flag),

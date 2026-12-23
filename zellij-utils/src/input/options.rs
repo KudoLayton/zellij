@@ -365,6 +365,11 @@ pub struct Options {
     #[serde(default)]
     pub osc8_hyperlinks: Option<bool>,
 
+    /// Enable OSC 66 text sizing on compatible host terminals (default: false)
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub osc66_text_sizing: Option<bool>,
+
     /// Explicit full path to open the scrollback editor (default is $EDITOR or $VISUAL)
     #[clap(long, value_parser)]
     pub scrollback_editor: Option<PathBuf>,
@@ -824,6 +829,7 @@ impl Options {
         let copy_clipboard = other.copy_clipboard.or(self.copy_clipboard);
         let copy_on_select = other.copy_on_select.or(self.copy_on_select);
         let osc8_hyperlinks = other.osc8_hyperlinks.or(self.osc8_hyperlinks);
+        let osc66_text_sizing = other.osc66_text_sizing.or(self.osc66_text_sizing);
         let scrollback_editor = other
             .scrollback_editor
             .or_else(|| self.scrollback_editor.clone());
@@ -955,6 +961,7 @@ impl Options {
             copy_clipboard,
             copy_on_select,
             osc8_hyperlinks,
+            osc66_text_sizing,
             scrollback_editor,
             session_name,
             attach_to_session,

@@ -16,6 +16,9 @@ simplified_ui true
 //   - false
 // 
 // osc8_hyperlinks true
+
+// Enable OSC 66 text sizing on compatible host terminals (default: false).
+// osc66_text_sizing false
  
 // Choose the theme that is specified in the themes section.
 // Default: default

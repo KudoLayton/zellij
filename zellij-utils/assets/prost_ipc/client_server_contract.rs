@@ -2163,6 +2163,8 @@ pub struct Options {
     pub nested_session_host_check: ::core::option::Option<bool>,
     #[prost(string, optional, tag = "93")]
     pub conpty_provider: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(bool, optional, tag = "92")]
+    pub osc66_text_sizing: ::core::option::Option<bool>,
 }
 /// Pane-targeting action messages
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
