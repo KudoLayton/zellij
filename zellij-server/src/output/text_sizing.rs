@@ -3,14 +3,6 @@ use crate::panes::text_sizing::TextSize;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-pub(super) fn supported(env: &BTreeMap<String, String>) -> bool {
-    if let Some(value) = env.get("ZELLIJ_OSC66") {
-        return matches!(value.as_str(), "1" | "true" | "on");
-    }
-    env.get("TERM_PROGRAM")
-        .is_some_and(|name| name.eq_ignore_ascii_case("kterm"))
-}
-
 // Expand the fallback to ordinary cells. A packed field may contain more text
 // than fits at normal size; never let it overwrite a neighbouring pane.
 fn fallback(cells: &mut Vec<TerminalCharacter>, cell: &TerminalCharacter, show: bool) {

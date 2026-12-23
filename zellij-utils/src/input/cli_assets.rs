@@ -10,8 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-pub const HOST_TERMINAL_ENV_VARS: [&str; 10] = [
-    "ZELLIJ_OSC66",
+pub const HOST_TERMINAL_ENV_VARS: [&str; 9] = [
     "SSH_CONNECTION",
     "SSH_TTY",
     "TERM",

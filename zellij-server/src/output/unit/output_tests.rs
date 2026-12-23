@@ -2936,15 +2936,43 @@ fn osc66_reemit_only_complete_visible_blocks() {
 }
 
 #[test]
-fn osc66_client_override_and_fallback() {
-    use super::super::text_sizing::supported;
-    let mut env = std::collections::BTreeMap::new();
-    assert!(!supported(&env));
-    env.insert("ZELLIJ_OSC66".into(), "1".into());
-    assert!(supported(&env));
-    env.insert("TERM_PROGRAM".into(), "kterm".into());
-    env.insert("ZELLIJ_OSC66".into(), "0".into());
-    assert!(!supported(&env));
+fn osc66_config_controls_regular_and_watcher_output() {
+    use crate::panes::text_sizing::TextSize;
+    use zellij_utils::input::config::Config;
+    let (size, _) = TextSize::parse(b"n=1:d=2", b"X").unwrap();
+    let cell = TerminalCharacter::sized("X", 1, TextSize { units: 1, ..size }, Default::default())
+        .unwrap();
+    let chunk = CharacterChunk::new(vec![cell], 0, 0);
+    let mut output = create_test_output();
+    for (kdl, enabled) in [
+        ("", false),
+        ("osc66_text_sizing true\n", true),
+        ("osc66_text_sizing false\n", false),
+    ] {
+        let config = Config::from_kdl(kdl, None).unwrap();
+        output.osc66_text_sizing = config.options.osc66_text_sizing.unwrap_or(false);
+        for watcher in [false, true] {
+            output.add_clients(
+                &create_test_clients(1),
+                Rc::new(RefCell::new(LinkHandler::new())),
+                None,
+            );
+            output
+                .add_character_chunks_to_client(1, vec![chunk.clone()], None)
+                .unwrap();
+            let ansi = if watcher {
+                output
+                    .serialize_with_size(None, None)
+                    .unwrap()
+                    .remove(&1)
+                    .unwrap()
+            } else {
+                output.serialize().unwrap()[&1].ansi().to_owned()
+            };
+            assert_eq!(ansi.contains("\x1b]66;"), enabled);
+            assert!(ansi.contains('X'));
+        }
+    }
 }
 
 fn grouped_chunk(cells: Vec<TerminalCharacter>, x: usize, y: usize) -> CharacterChunk {
