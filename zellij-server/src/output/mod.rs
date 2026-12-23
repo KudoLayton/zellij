@@ -2002,7 +2002,7 @@ pub struct Output {
     popup_covers: HashMap<ClientId, Vec<PaneGeom>>,
     styled_underlines: bool,
     osc8_hyperlinks: bool,
-    osc66_clients: HashSet<ClientId>,
+    pub(crate) osc66_text_sizing: bool,
     pane_render_report: PaneRenderReport,
     pub(crate) synchronized_render_deadline: Option<std::time::Instant>,
     pub collect_ansi_pane_contents: bool,
@@ -2036,16 +2036,6 @@ impl Output {
             structured_render_clients,
             ..Default::default()
         }
-    }
-
-    pub(crate) fn set_text_sizing_hosts(
-        &mut self,
-        hosts: &HashMap<ClientId, BTreeMap<String, String>>,
-    ) {
-        self.osc66_clients = hosts
-            .iter()
-            .filter_map(|(&id, env)| text_sizing::supported(env).then_some(id))
-            .collect();
     }
 
     pub fn add_clients(
@@ -2498,7 +2488,7 @@ impl Output {
                     self.osc8_hyperlinks,
                     None, // No size constraints for regular rendering
                     kitty_input,
-                    self.osc66_clients.contains(&client_id),
+                    self.osc66_text_sizing,
                 )
                 .with_context(err_context)?,
             ); // TODO: less allocations?
@@ -2733,7 +2723,7 @@ impl Output {
                     self.osc8_hyperlinks,
                     max_size,
                     None,
-                    self.osc66_clients.contains(&client_id),
+                    self.osc66_text_sizing,
                 )
                 .with_context(err_context)?,
             );

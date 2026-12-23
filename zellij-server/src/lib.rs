@@ -1410,6 +1410,7 @@ impl SessionMetaData {
                     focus_follows_mouse: new_config.options.focus_follows_mouse.unwrap_or(false),
                     mouse_click_through: new_config.options.mouse_click_through.unwrap_or(false),
                     context_menu_enabled: new_config.options.context_menu_enabled.unwrap_or(true),
+                    osc66_text_sizing: new_config.options.osc66_text_sizing.unwrap_or(false),
                     osc133_command_selection: new_config
                         .options
                         .osc133_command_selection

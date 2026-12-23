@@ -900,6 +900,7 @@ pub enum ScreenInstruction {
         focus_follows_mouse: bool,
         mouse_click_through: bool,
         context_menu_enabled: bool,
+        osc66_text_sizing: bool,
         osc133_command_selection: bool,
         word_separators: String,
         host_notification_protocol: HostNotificationProtocol,
@@ -2147,6 +2148,7 @@ pub(crate) struct Screen {
     default_shell: PathBuf,
     styled_underlines: bool,
     osc8_hyperlinks: bool,
+    osc66_text_sizing: bool,
     arrow_fonts: bool,
     #[cfg_attr(test, allow(dead_code))]
     layout_dir: Option<PathBuf>,
@@ -2533,6 +2535,7 @@ impl Screen {
             scrollback_lines_to_serialize,
             styled_underlines,
             osc8_hyperlinks,
+            osc66_text_sizing: false,
             arrow_fonts,
             resurrectable_sessions_cache,
             layout_dir,
@@ -5948,7 +5951,7 @@ impl Screen {
                 self.structured_render_clients.clone(),
             );
 
-            output.set_text_sizing_hosts(&self.client_host_terminal_env);
+            output.osc66_text_sizing = self.osc66_text_sizing;
             output.collect_ansi_pane_contents =
                 self.pane_render_subscribers.values().any(|s| s.ansi);
 
@@ -6120,7 +6123,7 @@ impl Screen {
                     self.structured_render_clients.clone(),
                 );
 
-                watcher_output.set_text_sizing_hosts(&self.client_host_terminal_env);
+                watcher_output.osc66_text_sizing = self.osc66_text_sizing;
                 let focused_tab_index_of_followed_client_id =
                     *self.active_tab_ids.get(&followed_client_id).unwrap_or(&0);
                 let followed_content_size = self
@@ -11208,6 +11211,7 @@ pub(crate) fn screen_thread_main(
     screen.host_theme_light_styling = host_theme_light_styling;
     screen.paste_buffer_read_enabled = dangerously_enable_paste_buffer_read;
     screen.swap_layout_notification = config_options.swap_layout_notification.unwrap_or(true);
+    screen.osc66_text_sizing = config_options.osc66_text_sizing.unwrap_or(false);
     screen.update_grapheme_clusters(config_options.grapheme_clusters.unwrap_or(true));
     screen
         .set_mirror_resizes_source_pane(config_options.mirror_resizes_source_pane.unwrap_or(true));
@@ -15064,12 +15068,15 @@ pub(crate) fn screen_thread_main(
                 focus_follows_mouse,
                 mouse_click_through,
                 context_menu_enabled,
+                osc66_text_sizing,
                 osc133_command_selection,
                 word_separators,
                 host_notification_protocol,
                 nested_session_handling,
                 dangerously_enable_paste_buffer_read,
             } => {
+                let sizing_changed = screen.osc66_text_sizing != osc66_text_sizing;
+                screen.osc66_text_sizing = osc66_text_sizing;
                 screen.update_context_menu_enabled(context_menu_enabled);
                 screen.host_theme_dark_styling = host_theme_dark;
                 screen.host_theme_light_styling = host_theme_light;
@@ -15116,6 +15123,15 @@ pub(crate) fn screen_thread_main(
                     screen.reapply_effective_theme_mode().non_fatal();
                 }
                 screen.resolve_default_theme_mode().non_fatal();
+                if sizing_changed {
+                    for tab in screen.tabs.values_mut() {
+                        tab.set_force_render();
+                    }
+                    for watcher in screen.watcher_clients.values_mut() {
+                        watcher.set_force_render();
+                    }
+                    screen.render(None)?;
+                }
             },
             ScreenInstruction::RerunCommandPane(terminal_pane_id, completion_tx) => {
                 if screen.rerun_command_pane_with_id(terminal_pane_id, completion_tx) {
