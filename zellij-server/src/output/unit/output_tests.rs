@@ -2891,8 +2891,60 @@ fn family_cells() -> Vec<TerminalCharacter> {
 }
 
 fn ansi_for(chunk: CharacterChunk, max_size: Option<Size>) -> String {
-    super::super::serialize_chunks(vec![chunk], None, None, None, true, true, max_size, None)
-        .unwrap()
+    super::super::serialize_chunks(
+        vec![chunk],
+        None,
+        None,
+        None,
+        true,
+        true,
+        max_size,
+        None,
+        false,
+    )
+    .unwrap()
+}
+
+#[test]
+fn osc66_reemit_only_complete_visible_blocks() {
+    use crate::panes::text_sizing::TextSize;
+    let (size, _) = TextSize::parse(b"s=2:w=2:n=1:d=2:h=2:v=1", b"ab").unwrap();
+    let size = TextSize { units: 2, ..size };
+    let anchor = TerminalCharacter::sized("ab", 4, size, Default::default()).unwrap();
+    let pad =
+        TerminalCharacter::sized(" ", 4, TextSize { row: 1, ..size }, Default::default()).unwrap();
+    let chunks = vec![
+        CharacterChunk::new(vec![anchor], 3, 1),
+        CharacterChunk::new(vec![pad], 3, 2),
+    ];
+    let render = |chunks, enabled| {
+        super::super::serialize_chunks(chunks, None, None, None, true, true, None, None, enabled)
+            .unwrap()
+    };
+    let ansi = render(chunks.clone(), true);
+    assert!(ansi.contains("\x1b[2;4H\x1b[m"));
+    assert!(
+        ansi.ends_with("\x1b]66;s=2:w=2:n=1:d=2:h=2:v=1;ab\x1b\\"),
+        "{ansi:?}"
+    );
+    let mut clipped = chunks.clone();
+    clipped[1].retain_by_width(3);
+    for plain in [render(chunks, false), render(clipped, true)] {
+        assert!(!plain.contains("]66;"));
+        assert!(plain.contains("ab  "));
+    }
+}
+
+#[test]
+fn osc66_client_override_and_fallback() {
+    use super::super::text_sizing::supported;
+    let mut env = std::collections::BTreeMap::new();
+    assert!(!supported(&env));
+    env.insert("ZELLIJ_OSC66".into(), "1".into());
+    assert!(supported(&env));
+    env.insert("TERM_PROGRAM".into(), "kterm".into());
+    env.insert("ZELLIJ_OSC66".into(), "0".into());
+    assert!(!supported(&env));
 }
 
 fn grouped_chunk(cells: Vec<TerminalCharacter>, x: usize, y: usize) -> CharacterChunk {
