@@ -577,7 +577,7 @@ fn row_shifts_for(
 
 #[allow(clippy::too_many_arguments)]
 fn flatten_chunks(
-    character_chunks: Vec<CharacterChunk>,
+    mut character_chunks: Vec<CharacterChunk>,
     sixel_chunks: Option<&Vec<SixelImageChunk>>,
     sixel_image_store: Option<&mut SixelImageStore>,
     styled_underlines: bool,
@@ -587,6 +587,15 @@ fn flatten_chunks(
     shift_panes: Option<&[(PaneRect, PaneScroll)]>,
 ) -> Result<()> {
     let err_context = || "failed to flatten input chunks".to_string();
+    // Structured clients have no OSC 66 wire representation.
+    text_sizing::prepare(
+        &mut character_chunks,
+        false,
+        None,
+        styled_underlines,
+        None,
+        false,
+    )?;
 
     let cols = builder.cols() as usize;
     let rows = builder.rows() as usize;
@@ -845,8 +854,10 @@ fn write_unit_text(
     }
 }
 
+mod text_sizing;
+
 fn serialize_chunks(
-    character_chunks: Vec<CharacterChunk>,
+    mut character_chunks: Vec<CharacterChunk>,
     sixel_chunks: Option<&Vec<SixelImageChunk>>,
     link_handler: Option<&mut Rc<RefCell<LinkHandler>>>,
     sixel_image_store: Option<&mut SixelImageStore>,
@@ -854,12 +865,21 @@ fn serialize_chunks(
     osc8_hyperlinks: bool,
     max_size: Option<Size>,
     kitty_input: Option<KittyFrameInput>,
+    osc66: bool,
 ) -> Result<String> {
     let err_context = || "failed to serialize input chunks".to_string();
 
     let mut vte_output = String::new();
     let mut sixel_vte: Option<String> = None;
     let link_handler = link_handler.map(|l_h| l_h.borrow());
+    let sized_overlay = text_sizing::prepare(
+        &mut character_chunks,
+        osc66,
+        max_size,
+        styled_underlines,
+        link_handler.as_ref(),
+        osc8_hyperlinks,
+    )?;
     for character_chunk in character_chunks {
         // Skip chunks that are completely outside the size bounds
         if let Some(size) = max_size {
@@ -966,6 +986,7 @@ fn serialize_chunks(
             index = unit_end;
         }
     }
+    vte_output.push_str(&sized_overlay);
     if let Some(sixel_image_store) = sixel_image_store {
         if let Some(sixel_chunks) = sixel_chunks {
             for sixel_chunk in sixel_chunks {
@@ -1884,6 +1905,7 @@ pub struct Output {
     popup_covers: HashMap<ClientId, Vec<PaneGeom>>,
     styled_underlines: bool,
     osc8_hyperlinks: bool,
+    osc66_clients: HashSet<ClientId>,
     pane_render_report: PaneRenderReport,
     pub(crate) synchronized_render_deadline: Option<std::time::Instant>,
     pub collect_ansi_pane_contents: bool,
@@ -1917,6 +1939,16 @@ impl Output {
             structured_render_clients,
             ..Default::default()
         }
+    }
+
+    pub(crate) fn set_text_sizing_hosts(
+        &mut self,
+        hosts: &HashMap<ClientId, BTreeMap<String, String>>,
+    ) {
+        self.osc66_clients = hosts
+            .iter()
+            .filter_map(|(&id, env)| text_sizing::supported(env).then_some(id))
+            .collect();
     }
 
     pub fn add_clients(
@@ -2369,6 +2401,7 @@ impl Output {
                     self.osc8_hyperlinks,
                     None, // No size constraints for regular rendering
                     kitty_input,
+                    self.osc66_clients.contains(&client_id),
                 )
                 .with_context(err_context)?,
             ); // TODO: less allocations?
@@ -2603,6 +2636,7 @@ impl Output {
                     self.osc8_hyperlinks,
                     max_size,
                     None,
+                    self.osc66_clients.contains(&client_id),
                 )
                 .with_context(err_context)?,
             );

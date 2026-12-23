@@ -5957,6 +5957,7 @@ impl Screen {
                 self.structured_render_clients.clone(),
             );
 
+            output.set_text_sizing_hosts(&self.client_host_terminal_env);
             output.collect_ansi_pane_contents =
                 self.pane_render_subscribers.values().any(|s| s.ansi);
 
@@ -6128,6 +6129,7 @@ impl Screen {
                     self.structured_render_clients.clone(),
                 );
 
+                watcher_output.set_text_sizing_hosts(&self.client_host_terminal_env);
                 let focused_tab_index_of_followed_client_id =
                     *self.active_tab_ids.get(&followed_client_id).unwrap_or(&0);
                 let followed_content_size = self
