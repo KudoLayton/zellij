@@ -2161,6 +2161,8 @@ pub struct Options {
     pub redact_diagnostics: ::core::option::Option<bool>,
     #[prost(string, optional, tag = "91")]
     pub conpty_provider: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(bool, optional, tag = "92")]
+    pub osc66_text_sizing: ::core::option::Option<bool>,
 }
 /// Pane-targeting action messages
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]

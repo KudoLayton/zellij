@@ -30,6 +30,7 @@ Options {
     copy_clipboard: None,
     copy_on_select: None,
     osc8_hyperlinks: None,
+    osc66_text_sizing: None,
     scrollback_editor: None,
     session_name: None,
     attach_to_session: None,

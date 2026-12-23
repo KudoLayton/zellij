@@ -452,6 +452,13 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
             "true",
             Everyone,
         ),
+        SettingKey::Osc66TextSizing => info(
+            "OSC 66 text sizing",
+            "Render sized text on compatible host terminals",
+            Toggle,
+            "false",
+            Everyone,
+        ),
         SettingKey::ThemeDir => info(
             "Theme folder",
             "Folder searched for extra theme files",
@@ -1923,7 +1930,9 @@ pub fn placement(key: SettingKey) -> (Category, &'static str) {
         BarsHiddenOnStart | HiddenBarsNotification | ModeHintsWhenBarsHidden | SessionIndicator => {
             (C::Appearance, "Bars")
         },
-        StyledUnderlines | Osc8Hyperlinks | GraphemeClusters => (C::Appearance, "Text"),
+        StyledUnderlines | Osc8Hyperlinks | Osc66TextSizing | GraphemeClusters => {
+            (C::Appearance, "Text")
+        },
         FrameBorderStyle
         | FrameBorderTop
         | FrameBorderRight

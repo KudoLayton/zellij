@@ -1392,6 +1392,7 @@ message Options {
   optional bool show_setup_screen = 89;
   optional bool redact_diagnostics = 90;
   optional string conpty_provider = 91;
+  optional bool osc66_text_sizing = 92;
 }
 
 enum OnForceClose {

@@ -3419,6 +3419,9 @@ impl Options {
         let osc8_hyperlinks =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "osc8_hyperlinks")
                 .map(|(v, _)| v);
+        let osc66_text_sizing =
+            kdl_property_first_arg_as_bool_or_error!(kdl_options, "osc66_text_sizing")
+                .map(|(v, _)| v);
         let scrollback_editor =
             kdl_property_first_arg_as_string_or_error!(kdl_options, "scrollback_editor")
                 .map(|(string, _entry)| PathBuf::from(string));
@@ -3696,6 +3699,7 @@ impl Options {
             copy_clipboard,
             copy_on_select,
             osc8_hyperlinks,
+            osc66_text_sizing,
             scrollback_editor,
             session_name,
             attach_to_session,
@@ -5921,6 +5925,17 @@ impl Options {
         }
         if let Some(osc8_hyperlinks_node) = self.osc8_hyperlinks_to_kdl(add_comments) {
             nodes.push(osc8_hyperlinks_node);
+        }
+        if self.osc66_text_sizing.is_some() || add_comments {
+            let mut node = KdlNode::new("osc66_text_sizing");
+            node.push(KdlValue::Bool(self.osc66_text_sizing.unwrap_or(false)));
+            if add_comments {
+                let prefix = if self.osc66_text_sizing.is_none() { "// " } else { "" };
+                node.set_leading(format!(
+                    "\n// Enable OSC 66 text sizing on compatible host terminals (default: false).\n{prefix}"
+                ));
+            }
+            nodes.push(node);
         }
         if let Some(theme_node) = self.theme_to_kdl(add_comments) {
             nodes.push(theme_node);
@@ -10933,6 +10948,20 @@ fn bare_config_from_default_assets_to_string_with_comments() {
         "Deserialized serialized config equals original config"
     );
     insta::assert_snapshot!(fake_config_stringified);
+}
+
+#[test]
+fn osc66_text_sizing_config_parsing() {
+    let defaults = Config::from_kdl("", None).unwrap();
+    assert_eq!(defaults.options.osc66_text_sizing, None);
+    assert!(defaults.to_string(true).contains("// osc66_text_sizing false"));
+    for enabled in [true, false] {
+        let config = Config::from_kdl(&format!("osc66_text_sizing {enabled}\n"), None).unwrap();
+        assert_eq!(config.options.osc66_text_sizing, Some(enabled));
+        let restored = Config::from_kdl(&config.to_string(false), None).unwrap();
+        assert_eq!(restored.options.osc66_text_sizing, Some(enabled));
+    }
+    assert!(Config::from_kdl("osc66_text_sizing \"true\"\n", None).is_err());
 }
 
 #[test]
