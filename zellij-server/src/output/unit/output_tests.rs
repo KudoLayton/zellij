@@ -2936,6 +2936,33 @@ fn osc66_reemit_only_complete_visible_blocks() {
 }
 
 #[test]
+fn osc66_clears_only_unstyled_gaps_before_drawing_mixed_sizes() {
+    use crate::panes::{text_sizing::TextSize, EMPTY_TERMINAL_CHARACTER};
+    let size = TextSize {
+        scale: 2,
+        units: 1,
+        ..TextSize::default()
+    };
+    let anchor = TerminalCharacter::sized("A", 2, size, Default::default()).unwrap();
+    let pad =
+        TerminalCharacter::sized(" ", 2, TextSize { row: 1, ..size }, Default::default()).unwrap();
+    let mut lower = vec![pad, EMPTY_TERMINAL_CHARACTER, TerminalCharacter::new('B')];
+    lower.extend(vec![EMPTY_TERMINAL_CHARACTER; 5]);
+    let chunks = vec![
+        CharacterChunk::new(vec![anchor, TerminalCharacter::new('x')], 3, 1),
+        CharacterChunk::new(lower, 3, 2),
+    ];
+    let bounds = Some(Size { rows: 5, cols: 9 });
+    let ansi =
+        super::super::serialize_chunks(chunks, None, None, None, true, true, bounds, None, true)
+            .unwrap();
+    let (base, _) = ansi.split_once("\x1b]66;").unwrap();
+    assert!(base.contains("\x1b[3;6H\x1b[m\x1b[1X"));
+    assert!(base.contains("\x1b[3;8H\x1b[m\x1b[2X"));
+    assert!(base.contains('B'));
+}
+
+#[test]
 fn osc66_config_controls_regular_and_watcher_output() {
     use crate::panes::text_sizing::TextSize;
     use zellij_utils::input::config::Config;

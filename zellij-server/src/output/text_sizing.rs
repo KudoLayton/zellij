@@ -24,6 +24,40 @@ fn fallback(cells: &mut Vec<TerminalCharacter>, cell: &TerminalCharacter, show: 
     );
 }
 
+// kterm uses empty cells below short glyphs to decide whether it can align
+// them with a taller neighbour. Literal spaces from row padding look like
+// occupied cells. Restore only unstyled gaps on sized rows, before
+// painting any anchors. ECH is bounded to this chunk, unlike erase-to-EOL.
+fn clear_padding(chunk: &CharacterChunk, bounds: Option<Size>, out: &mut String) -> Result<()> {
+    if chunk.pane_default_bg.is_some()
+        || !chunk.selection_and_colors().is_empty()
+        || bounds.is_some_and(|b| chunk.y >= b.rows)
+    {
+        return Ok(());
+    }
+    let limit = bounds.map_or(usize::MAX, |b| b.cols);
+    let mut x = chunk.x;
+    let mut start = x;
+    for cell in &chunk.terminal_characters {
+        if x >= limit {
+            break;
+        }
+        if *cell != EMPTY_TERMINAL_CHARACTER {
+            if x > start {
+                vte_goto_instruction(start, chunk.y, out)?;
+                write!(out, "\x1b[{}X", x - start)?;
+            }
+            start = x + cell.width();
+        }
+        x += cell.width();
+    }
+    if x > start {
+        vte_goto_instruction(start, chunk.y, out)?;
+        write!(out, "\x1b[{}X", x - start)?;
+    }
+    Ok(())
+}
+
 // Run after clipping. Paint the reserved background first, then the sized
 // anchors last so repainting a lower row cannot erase the top of a glyph.
 pub(super) fn prepare(
@@ -37,19 +71,26 @@ pub(super) fn prepare(
     if !crate::panes::cluster_table::has_sized_cells() {
         return Ok(String::new());
     }
+    let mut overlay = String::new();
     let mut pads = HashSet::new();
     if enabled {
         for chunk in chunks.iter() {
             let mut x = chunk.x;
+            let mut has_sizing = false;
             for cell in &chunk.terminal_characters {
-                if let Some(size) = cell.text_size().filter(|s| s.row != 0) {
-                    pads.insert((x, chunk.y, cell.width(), size));
+                if let Some(size) = cell.text_size() {
+                    has_sizing = true;
+                    if size.row != 0 {
+                        pads.insert((x, chunk.y, cell.width(), size));
+                    }
                 }
                 x += cell.width();
             }
+            if has_sizing {
+                clear_padding(chunk, bounds, &mut overlay)?;
+            }
         }
     }
-    let mut overlay = String::new();
     for chunk in chunks {
         if !chunk
             .terminal_characters
