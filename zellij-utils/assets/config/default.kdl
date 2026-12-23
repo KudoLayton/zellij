@@ -613,6 +613,11 @@ context_menu {
 //
 // osc8_hyperlinks false
 
+// Enable OSC 66 text sizing only if your host terminal supports it.
+// Default: false (render plain text)
+//
+// osc66_text_sizing true
+
 // A command to run (will be wrapped with sh -c, or cmd /C on Windows, and provided the RESURRECT_COMMAND env variable)
 // after Zellij attempts to discover a command inside a pane when resurrecting sessions, the STDOUT
 // of this command will be used instead of the discovered RESURRECT_COMMAND
