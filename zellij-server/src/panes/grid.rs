@@ -1018,6 +1018,7 @@ pub struct Grid {
     pub insert_mode: bool,
     pub disable_linewrap: bool,
     pub grapheme_mode: bool,
+    has_sized_text: bool,
     grapheme_mode_by_default: bool,
     pub new_line_mode: bool, // Automatic newline LNM
     pub clear_viewport_before_rendering: bool,
@@ -1369,6 +1370,8 @@ fn resolve_highlight_colors(
     }
 }
 
+mod text_sizing;
+
 impl Grid {
     pub fn new(
         rows: usize,
@@ -1416,6 +1419,7 @@ impl Grid {
             insert_mode: false,
             disable_linewrap: false,
             grapheme_mode: false,
+            has_sized_text: false,
             grapheme_mode_by_default: false,
             new_line_mode: false,
             alternate_screen_state: None,
@@ -1967,7 +1971,12 @@ impl Grid {
         self.sixel_grid.character_cell_size_possibly_changed();
         self.kitty_grid.character_cell_size_possibly_changed();
         self.kitty_reanchor_all_from_pixels();
-        let cursors = if force_rewrap || new_columns != self.width {
+        let rewrap = force_rewrap
+            || new_columns != self.width
+            || (self.has_sized_text && new_rows != self.height);
+        let rebuild_sizing =
+            rewrap && self.has_sized_text && self.detach_sized_rows(new_columns, new_rows);
+        let cursors = if rewrap {
             self.horizontal_tabstops = create_horizontal_tabstops(new_columns);
             let mut cursor_canonical_line_index = self.cursor_canonical_line_index();
             let cursor_index_in_canonical_line = {
@@ -2147,6 +2156,9 @@ impl Grid {
                 saved_cursor_x_coordinates,
             ) = cursors;
 
+            if rebuild_sizing {
+                self.restore_sized_rows(&mut new_cursor_y, &mut saved_cursor_y_coordinates);
+            }
             let current_viewport_row_count = self.viewport.len();
             match current_viewport_row_count.cmp(&new_rows) {
                 Ordering::Less => {
@@ -2244,7 +2256,8 @@ impl Grid {
         lines
     }
     fn rows_that_must_be_resent(&self) -> Option<Vec<usize>> {
-        let shiftable = crate::output::row_shifts_enabled()
+        let shiftable = !self.has_sized_text
+            && crate::output::row_shifts_enabled()
             && !self.sixel_grid.has_images()
             && self.kitty_grid.placement_count() == 0
             && self.search_results.selections.is_empty()
@@ -2309,6 +2322,10 @@ impl Grid {
         Vec<SixelImageChunk>,
         Vec<KittyImageChunk>,
     ) {
+        // A changed continuation can invalidate an anchor on another row.
+        if self.has_sized_text && !self.output_buffer.renders_all_lines() {
+            self.invalidate_sized_rows();
+        }
         self.link_urls_in_changed_lines();
         let fresh_rows = self.rows_that_must_be_resent();
         let changed_character_chunks = self.output_buffer.changed_chunks_in_viewport(
@@ -2977,7 +2994,8 @@ impl Grid {
             return;
         };
         let old_width = row.columns[index].width();
-        let before = grapheme_mode.then(|| row.columns[index].clone());
+        let before = (grapheme_mode && row.columns[index].text_size().is_none())
+            .then(|| row.columns[index].clone());
         if !row.columns[index].attach(c) {
             return;
         }
@@ -3098,8 +3116,86 @@ impl Grid {
         }
         self.output_buffer.update_all_lines();
     }
+    fn print_sized(&mut self, meta: &[u8], payload: &[u8]) {
+        let Some((size, text)) = super::text_sizing::TextSize::parse(meta, payload) else {
+            return;
+        };
+        if self.width == 0 || self.height == 0 {
+            return;
+        }
+        self.has_sized_text = true;
+        for (size, part) in size.blocks(text) {
+            let (top, bottom) = self.scroll_region;
+            let inside = (top..=bottom).contains(&self.cursor.y);
+            let available = if inside {
+                bottom - top + 1
+            } else {
+                self.height.saturating_sub(self.cursor.y)
+            };
+            let width = size.fit(self.width, available);
+            if width == 0 {
+                return;
+            }
+            if self.cursor.x + width > self.width {
+                if self.disable_linewrap {
+                    return;
+                }
+                self.line_wrap();
+            }
+            let rows = size.height(width);
+            if (top..=bottom).contains(&self.cursor.y) {
+                while self.cursor.y + rows > bottom + 1 && self.cursor.y > top {
+                    self.scroll_region_up_at_bottom(Row::with_capacity(self.width).canonical());
+                    self.cursor.y -= 1;
+                }
+            }
+            if self.cursor.y + rows > self.height {
+                return;
+            }
+            let styles = self.cursor.pending_styles.clone();
+            let Some(anchor) = TerminalCharacter::sized(part, width, size, styles.clone()) else {
+                return;
+            };
+            let x = self.cursor.x;
+            self.add_character_at_cursor_position(anchor, false);
+            for row in 1..rows {
+                let y = self.cursor.y + row;
+                let mut pad = size;
+                pad.row = row as u8;
+                let Some(cell) = TerminalCharacter::sized(" ", width, pad, styles.clone()) else {
+                    break;
+                };
+                while self.viewport.len() <= y {
+                    self.viewport
+                        .push_back(Row::with_capacity(self.width).canonical());
+                }
+                if self.insert_mode {
+                    self.viewport[y].insert_character_at(cell, x);
+                    self.viewport[y].truncate(self.width);
+                } else {
+                    self.viewport[y].add_character_at(cell, x);
+                }
+                self.output_buffer.update_line(y);
+            }
+            self.move_cursor_forward_until_edge(width);
+        }
+    }
+
     fn line_wrap(&mut self) {
         self.cursor.x = 0;
+        if self.has_sized_text {
+            let height = self
+                .viewport
+                .get(self.cursor.y)
+                .map(text_sizing::height)
+                .unwrap_or(1);
+            if height > 1 {
+                for _ in 0..height {
+                    self.add_canonical_line();
+                }
+                return;
+            }
+        }
         let (scroll_region_top, scroll_region_bottom) = self.scroll_region;
         if self.cursor.y == scroll_region_bottom {
             if scroll_region_top >= self.viewport.len() {
@@ -3352,6 +3448,7 @@ impl Grid {
         self.note_change();
     }
     pub fn reset_terminal_state(&mut self) {
+        self.has_sized_text = false;
         self.dnd = Default::default();
         if let Some(alternate_screen_state) = self.alternate_screen_state.as_mut() {
             alternate_screen_state.kitty_grid.clear_all_placements();
@@ -5643,6 +5740,7 @@ impl Handler for Grid {
         }
 
         match params[0] {
+            b"66" if params.len() == 3 => self.print_sized(params[1], params[2]),
             // Set window title.
             b"0" | b"2" => {
                 if params.len() >= 2 {
@@ -7583,7 +7681,10 @@ impl Row {
                 marker.column += column_offset;
                 markers.push(marker);
             }
-            for character in &row.columns {
+            for character in &mut row.columns {
+                if character.width() > max_row_length && character.text_size().is_some() {
+                    character.set_width(max_row_length.max(1) as u8);
+                }
                 let character_width = character.width();
                 if current_part_width + character_width > max_row_length {
                     part_lengths.push(current_part_len);

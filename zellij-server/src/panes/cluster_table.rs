@@ -4,7 +4,8 @@
 //
 // - The cell stores only an id (23 bits, so at most MAX_ID entries). The entry holds the extra
 //   code points as text, without the cell's first `character`.
-// - Identical texts share one entry (`by_text`), so a screen full of the same emoji costs one
+// - Identical suffixes share one entry (`by_text`, or `by_size` with OSC 66 metadata).
+//   A screen full of the same emoji costs one
 //   entry, not one per cell.
 // - Entries are reference counted: a cell `retain`s its id when cloned and `release`s it when
 //   dropped or overwritten. At zero the entry is freed and its id reused (`free`). A count that
@@ -14,6 +15,7 @@
 //   warning is logged until usage falls below 3/4 of the limit.
 // - There is one table per thread (`thread_local!`). Cells and their ids must stay on the
 //   thread that created them; an id is meaningless in another thread's table.
+use super::text_sizing::TextSize;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -25,12 +27,14 @@ pub const MAX_ID: u32 = (1 << 23) - 1;
 struct Entry {
     text: Option<Rc<str>>,
     refs: u32,
+    size: Option<TextSize>,
 }
 
 struct ClusterTable {
     entries: Vec<Entry>,
     free: Vec<u32>,
     by_text: HashMap<Rc<str>, u32>,
+    by_size: HashMap<(Rc<str>, TextSize), u32>,
     bytes: usize,
     limit: usize,
     warned: bool,
@@ -42,14 +46,19 @@ impl ClusterTable {
             entries: Vec::new(),
             free: Vec::new(),
             by_text: HashMap::new(),
+            by_size: HashMap::new(),
             bytes: 0,
             limit: DEFAULT_BYTE_LIMIT,
             warned: false,
         }
     }
 
-    fn intern(&mut self, text: &str) -> Option<u32> {
-        if let Some(id) = self.by_text.get(text) {
+    fn intern(&mut self, text: &str, size: Option<TextSize>) -> Option<u32> {
+        let key = size.map(|s| (Rc::<str>::from(text), s));
+        if let Some(id) = match &key {
+            Some(key) => self.by_size.get(key),
+            None => self.by_text.get(text),
+        } {
             let entry = &mut self.entries[*id as usize];
             entry.refs = entry.refs.saturating_add(1);
             return Some(*id);
@@ -75,16 +84,25 @@ impl ClusterTable {
                 self.entries.push(Entry {
                     text: None,
                     refs: 0,
+                    size: None,
                 });
                 next
             },
         };
-        let text: Rc<str> = Rc::from(text);
-        self.entries[id as usize] = Entry {
-            text: Some(text.clone()),
-            refs: 1,
+        let text = if let Some(key) = key {
+            let text = key.0.clone();
+            self.by_size.insert(key, id);
+            text
+        } else {
+            let text = Rc::<str>::from(text);
+            self.by_text.insert(text.clone(), id);
+            text
         };
-        self.by_text.insert(text, id);
+        self.entries[id as usize] = Entry {
+            text: Some(text),
+            refs: 1,
+            size,
+        };
         self.bytes += cost;
         Some(id)
     }
@@ -107,8 +125,12 @@ impl ClusterTable {
         entry.refs -= 1;
         if entry.refs == 0 {
             if let Some(text) = entry.text.take() {
-                self.by_text.remove(&text);
                 self.bytes -= text.len() + ENTRY_OVERHEAD;
+                if let Some(size) = entry.size.take() {
+                    self.by_size.remove(&(text, size));
+                } else {
+                    self.by_text.remove(&text);
+                }
                 self.free.push(id);
                 if self.warned && self.bytes < self.limit / 4 * 3 {
                     self.warned = false;
@@ -127,8 +149,20 @@ thread_local! {
 }
 
 pub fn intern(text: &str) -> Option<u32> {
+    intern_with_size(text, None)
+}
+
+pub(crate) fn has_sized_cells() -> bool {
+    TABLE.with(|table| !table.borrow().by_size.is_empty())
+}
+
+pub(crate) fn size(id: u32) -> Option<TextSize> {
+    TABLE.with(|table| table.borrow().entries.get(id as usize).and_then(|e| e.size))
+}
+
+pub(crate) fn intern_with_size(text: &str, size: Option<TextSize>) -> Option<u32> {
     TABLE
-        .try_with(|table| table.borrow_mut().intern(text))
+        .try_with(|table| table.borrow_mut().intern(text, size))
         .ok()
         .flatten()
 }
@@ -168,7 +202,10 @@ pub fn byte_limit() -> usize {
 
 pub fn live_entries() -> usize {
     TABLE
-        .try_with(|table| table.borrow().by_text.len())
+        .try_with(|table| {
+            let t = table.borrow();
+            t.by_text.len() + t.by_size.len()
+        })
         .unwrap_or(0)
 }
 
