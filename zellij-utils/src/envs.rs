@@ -18,6 +18,13 @@ pub fn set_zellij(v: String) {
 
 pub const SESSION_NAME_ENV_KEY: &str = "ZELLIJ_SESSION_NAME";
 
+/// Publish the session name to the host terminal, or clear it with an empty name.
+pub fn session_name_osc(name: &str) -> String {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let encoded = STANDARD.encode(name.as_bytes());
+    format!("\x1b]1337;SetUserVar={SESSION_NAME_ENV_KEY}={encoded}\x07")
+}
+
 pub fn get_session_name() -> Result<String> {
     Ok(var(SESSION_NAME_ENV_KEY)?)
 }
