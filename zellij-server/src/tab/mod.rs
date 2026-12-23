@@ -851,6 +851,9 @@ pub trait Pane {
     fn drain_desktop_notifications(&mut self) -> Vec<PendingNotification> {
         vec![]
     }
+    fn drain_user_vars(&mut self) -> String {
+        String::new()
+    }
     fn drain_osc7_cwd(&mut self) -> Option<std::path::PathBuf> {
         None
     }
@@ -5392,6 +5395,7 @@ impl Tab {
             let nested_session_messages = terminal_output.drain_nested_session_messages();
             let clipboard_update = terminal_output.drain_clipboard_update();
             let desktop_notifications = terminal_output.drain_desktop_notifications();
+            let user_vars = terminal_output.drain_user_vars();
             let osc7_cwd = terminal_output.drain_osc7_cwd();
             let prompt_returned = terminal_output.drain_prompt_return();
             let pane_signals = terminal_output.drain_pane_signals();
@@ -5402,6 +5406,22 @@ impl Tab {
             for message in messages_to_pty {
                 self.write_to_pane_id_without_preprocessing(message, PaneId::Terminal(pid))
                     .with_context(err_context)?;
+            }
+            if !user_vars.is_empty() {
+                let mut payloads = HashMap::new();
+                for &client_id in self.connected_clients.borrow().iter() {
+                    if self.get_active_pane_id(client_id) == Some(PaneId::Terminal(pid)) {
+                        payloads.insert(
+                            client_id,
+                            crate::output::RenderPayload::Ansi(user_vars.clone()),
+                        );
+                    }
+                }
+                if !payloads.is_empty() {
+                    self.senders
+                        .send_to_server(crate::ServerInstruction::Render(Some(payloads)))
+                        .with_context(err_context)?;
+                }
             }
             for query in forwarded_queries {
                 let _ = self
