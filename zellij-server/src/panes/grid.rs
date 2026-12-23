@@ -1045,6 +1045,7 @@ pub struct Grid {
     pub color_palette_notification_enabled: bool,
     pub search_results: SearchResult,
     pub pending_clipboard_update: Option<String>,
+    pub pending_user_vars: String,
     pub pending_osc7_cwd: Option<std::path::PathBuf>,
     pub pending_prompt_return: bool,
     pub pending_desktop_notifications: Vec<PendingNotification>,
@@ -1445,6 +1446,7 @@ impl Grid {
             kitty_host_support: KittyHostSupport::Supported,
             sixel_host_support: true,
             pending_clipboard_update: None,
+            pending_user_vars: String::new(),
             pending_osc7_cwd: None,
             pending_prompt_return: false,
             pending_desktop_notifications: Vec::new(),
@@ -5695,7 +5697,25 @@ impl Handler for Grid {
 
             b"1337" => {
                 if let Some(raw) = params.get(1).and_then(|p| str::from_utf8(p).ok()) {
-                    if let Some(host) = raw.strip_prefix("RemoteHost=") {
+                    if let Some(assignment) = raw.strip_prefix("SetUserVar=") {
+                        // Only relay a single safe assignment, never arbitrary OSC payloads.
+                        let Some((name, value)) = assignment.split_once('=') else {
+                            return;
+                        };
+                        // Bound undrained output, including grids without a terminal consumer.
+                        if params.len() == 2
+                            && self.pending_user_vars.len() + raw.len() + 9 <= 64 * 1024
+                            && !name.is_empty()
+                            && name.bytes().all(|b| {
+                                b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.')
+                            })
+                            && BASE64_DECODER.decode(value).is_ok()
+                        {
+                            self.pending_user_vars.push_str("\x1b]1337;");
+                            self.pending_user_vars.push_str(raw);
+                            self.pending_user_vars.push_str(terminator);
+                        }
+                    } else if let Some(host) = raw.strip_prefix("RemoteHost=") {
                         self.shell_reports.iterm_remote_host = Some(host.to_owned());
                     } else if let Some(cwd) = crate::attention::shell::parse_iterm2_cwd(
                         raw,

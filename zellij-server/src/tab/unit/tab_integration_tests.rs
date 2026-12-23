@@ -17757,6 +17757,25 @@ fn collect_render_output(receiver: &Receiver<(ScreenInstruction, ErrorContext)>)
 }
 
 #[test]
+fn osc1337_user_vars_forward_only_from_focused_pane() {
+    let size = Size { cols: 80, rows: 24 };
+    let (mut tab, _screen) = create_new_tab_with_server_receiver(size, ModeInfo::default());
+    tab.vertical_split(PaneId::Terminal(2), None, 1, None, None)
+        .unwrap();
+    assert_eq!(tab.get_active_pane_id(1), Some(PaneId::Terminal(2)));
+    let (sender, receiver) = channels::unbounded();
+    tab.senders.to_server = Some(SenderWithContext::new(sender));
+    let osc = "\x1b]1337;SetUserVar=project=YWJj\x07";
+    tab.handle_pty_bytes(1, Vec::from(osc)).unwrap();
+    assert!(receiver.try_recv().is_err());
+    tab.handle_pty_bytes(2, Vec::from(osc)).unwrap();
+    let (crate::ServerInstruction::Render(Some(payloads)), _) = receiver.try_recv().unwrap() else {
+        panic!("expected user variable render");
+    };
+    assert!(matches!(payloads.get(&1), Some(crate::output::RenderPayload::Ansi(s)) if s == osc));
+}
+
+#[test]
 fn osc99_notification_forwarded_through_tab_to_server_render() {
     // Integration test: OSC 99 sequence emitted by a pane's PTY is parsed by Grid,
     // drained by Tab, namespaced, and forwarded via ServerInstruction::Render.

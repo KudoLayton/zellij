@@ -1049,6 +1049,9 @@ impl Pane for TerminalPane {
         self.grid.pending_desktop_notifications.drain(..).collect()
     }
 
+    fn drain_user_vars(&mut self) -> String {
+        std::mem::take(&mut self.grid.pending_user_vars)
+    }
     fn drain_osc7_cwd(&mut self) -> Option<std::path::PathBuf> {
         self.grid.pending_osc7_cwd.take()
     }

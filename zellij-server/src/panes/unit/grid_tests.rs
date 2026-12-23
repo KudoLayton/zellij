@@ -11017,6 +11017,20 @@ fn fish_and_nushell_prompts() {
 }
 
 #[test]
+fn osc1337_user_vars_preserve_order_and_terminators() {
+    let vars = "\x1b]1337;SetUserVar=MY_VAR=YQ==\x07\x1b]1337;SetUserVar=MY_VAR=\x1b\\";
+    assert_eq!(create_grid_with_content(vars).pending_user_vars, vars);
+}
+
+#[test]
+fn osc1337_user_vars_reject_malformed_assignments() {
+    for assignment in ["=YQ==", "bad name=YQ==", "x", "x=!!!", "x=YQ==;extra"] {
+        let osc = format!("\x1b]1337;SetUserVar={assignment}\x07");
+        assert!(create_grid_with_content(&osc).pending_user_vars.is_empty());
+    }
+}
+
+#[test]
 fn working_directory_sources() {
     let cwd_of = |content: &str| {
         let mut grid = create_grid_with_content(content);
