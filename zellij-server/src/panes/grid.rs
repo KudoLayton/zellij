@@ -2328,7 +2328,7 @@ impl Grid {
         }
         self.link_urls_in_changed_lines();
         let fresh_rows = self.rows_that_must_be_resent();
-        let changed_character_chunks = self.output_buffer.changed_chunks_in_viewport(
+        let mut changed_character_chunks = self.output_buffer.changed_chunks_in_viewport(
             self.viewport.make_contiguous(),
             self.width,
             self.height,
@@ -2336,6 +2336,9 @@ impl Grid {
             y_offset,
             fresh_rows.as_deref(),
         );
+        if self.has_sized_text {
+            self.hide_overwritten_glyphs(&mut changed_character_chunks, y_offset);
+        }
         let changed_rects = self
             .output_buffer
             .changed_rects_in_viewport(self.viewport.len());

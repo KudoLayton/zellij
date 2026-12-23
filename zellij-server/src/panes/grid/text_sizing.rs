@@ -1,5 +1,5 @@
 //! Reflow complete OSC 66 blocks as text, not as independent rows of padding.
-use super::{Grid, Row, TerminalCharacter};
+use super::{CharacterChunk, Grid, Row, TerminalCharacter, EMPTY_TERMINAL_CHARACTER};
 use std::collections::VecDeque;
 
 pub(super) fn height(row: &Row) -> usize {
@@ -44,6 +44,48 @@ fn matches_pad(expected: &Row, actual: &Row) -> bool {
 }
 
 impl Grid {
+    // Check before floating panes or watcher bounds clip the render chunks.
+    // An application writing through a continuation destroys the glyph, not
+    // just its scaling. Keep the source text in the VT for copy/scrollback.
+    pub(super) fn hide_overwritten_glyphs(&self, chunks: &mut [CharacterChunk], y_offset: usize) {
+        for chunk in chunks {
+            let y = chunk.y - y_offset;
+            let mut x = 0;
+            // Anchors arrive in column order. Scan each continuation row once.
+            let mut positions = [(0usize, 0usize); 7];
+            let mut damaged_cells = Vec::new();
+            for (index, cell) in chunk.terminal_characters.iter().enumerate() {
+                let width = cell.width();
+                if let Some(mut size) = cell.text_size().filter(|s| s.row == 0) {
+                    let damaged = (1..size.height(width)).any(|dy| {
+                        let Some(row) = self.viewport.get(y + dy) else {
+                            return false;
+                        };
+                        size.row = dy as u8;
+                        let (i, start) = &mut positions[dy];
+                        while *start < x && *i < row.columns.len() {
+                            *start += row.columns[*i].width();
+                            *i += 1;
+                        }
+                        *start != x
+                            || !row.columns.get(*i).is_some_and(|pad| {
+                                pad.width() == width && pad.text_size() == Some(size)
+                            })
+                    });
+                    if damaged {
+                        damaged_cells.push(index);
+                    }
+                }
+                x += width;
+            }
+            for index in damaged_cells.into_iter().rev() {
+                let cell = &chunk.terminal_characters[index];
+                let blanks = std::iter::repeat(EMPTY_TERMINAL_CHARACTER).take(cell.width());
+                chunk.terminal_characters.splice(index..=index, blanks);
+            }
+        }
+    }
+
     pub(super) fn invalidate_sized_rows(&mut self) {
         // Redraw connected rows together, but leave unrelated headings alone.
         // Look above a dirty row too: the write may have erased its last pad.

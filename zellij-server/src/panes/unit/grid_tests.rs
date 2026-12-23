@@ -5964,6 +5964,25 @@ fn create_grid_with_size_and_raw(rows: usize, cols: usize, content: &[u8]) -> Gr
 }
 
 #[test]
+fn osc66_overwritten_continuation_does_not_leave_a_plain_glyph() {
+    let mut grid = create_grid_with_size_and_raw(6, 20, b"\x1b]66;s=3;Big\x07!");
+    grid.read_changes(4, 2);
+    feed_bytes(&mut grid, b"\x1b[3;2HX");
+    let (chunks, _, _) = grid.read_changes(4, 2);
+    let top = &chunks[0];
+    assert_eq!((top.x, top.y, top.width()), (4, 2, 20));
+    assert!(top.terminal_characters[..3].iter().all(|c| c.is_plain_blank()));
+    assert_eq!(top.terminal_characters[3].character, 'i');
+    assert_eq!(top.terminal_characters[3].width(), 3);
+    assert_eq!(chunks[2].terminal_characters[1].character, 'X');
+    assert!(grid.dump_screen(false).contains("Big!"));
+    feed_bytes(&mut grid, b"\x1b[2;1H\x1b[2K");
+    let (chunks, _, _) = grid.read_changes(4, 2);
+    assert!(chunks[0].terminal_characters[..9].iter().all(|c| c.is_plain_blank()));
+    assert_eq!(chunks[0].terminal_characters[9].character, '!');
+}
+
+#[test]
 fn osc66_incremental_damage_and_interrupted_st() {
     let mut grid = create_grid_with_size_and_raw(
         8,
