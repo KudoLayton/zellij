@@ -122,6 +122,28 @@ async fn real_cmd_output_reaches_eof_after_exit() {
 }
 
 #[tokio::test]
+#[ignore = "requires a ConPTY provider with OSC passthrough"]
+async fn osc66_powershell_reaches_pty_reader() {
+    let mut pane = Pane::spawn(
+        "powershell.exe",
+        &[
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            r#"[Console]::Write(([char]27).ToString() + ']66;s=2;Big' + [char]7 + '!')"#,
+        ],
+        PaneEnv::default(),
+    );
+    let output = pane.eof().await;
+    let text = String::from_utf8_lossy(&output);
+    assert!(
+        text.contains("\x1b]66;s=2;Big\x07") || text.contains("\x1b]66;s=2;Big\x1b\\"),
+        "{text:?}"
+    );
+}
+
+#[tokio::test]
 async fn real_powershell_bootstrap_and_pane_environment_are_preserved() {
     let mut env = PaneEnv::default();
     env.insert(
