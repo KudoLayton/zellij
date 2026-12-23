@@ -1028,6 +1028,7 @@ fn run_remote_session(
         std::process::exit(exit_status);
     };
 
+    publish_session_name(&mut *os_input.get_stdout_writer(), &remote_session_name);
     runtime.block_on(run_remote_client_terminal_loop(
         os_input.clone(),
         connections,
@@ -1539,6 +1540,7 @@ pub fn start_client(
     };
 
     let mut exit_msg = String::new();
+    publish_session_name(&mut *os_input.get_stdout_writer(), &own_session_name);
     let mut host_status_writer = host_status::HostStatusWriter::default();
     let mut synchronised_output = match os_input.env_variable("TERM").as_deref() {
         Some("alacritty") => Some(SyncOutput::DCS),
@@ -1565,6 +1567,9 @@ pub fn start_client(
             },
             ClientInstruction::Error(backtrace) => {
                 handle_error(backtrace, outer_grapheme_cluster_mode.is_enabled());
+            },
+            ClientInstruction::RenamedSession(name) => {
+                publish_session_name(&mut *os_input.get_stdout_writer(), &name);
             },
             ClientInstruction::Render(output) => {
                 let mut stdout = os_input.get_stdout_writer();
@@ -2020,6 +2025,11 @@ fn quiet_host_input(
     os_input.discard_pending_input();
 }
 
+fn publish_session_name(stdout: &mut dyn Write, name: &str) {
+    let _ = stdout.write_all(envs::session_name_osc(name).as_bytes());
+    let _ = stdout.flush();
+}
+
 fn terminal_teardown_message(
     message: &str,
     rows: usize,
@@ -2038,7 +2048,8 @@ fn terminal_teardown_message(
         ""
     };
     format!(
-        "{}{}{}{}{RESET_DRAG_AND_DROP}{}{}{}{}{}{}\n",
+        "{}{}{}{}{}{RESET_DRAG_AND_DROP}{}{}{}{}{}{}\n",
+        envs::session_name_osc(""),
         kitty_exit,
         DISABLE_BRACKETED_PASTE,
         DISABLE_HOST_THEME_NOTIFY,
@@ -2054,6 +2065,19 @@ fn terminal_teardown_message(
 
 #[cfg(test)]
 mod unit;
+
+#[test]
+fn session_name_is_encoded_on_publish_and_cleared_on_teardown() {
+    let mut output = Vec::new();
+    publish_session_name(&mut output, "dev");
+    publish_session_name(&mut output, "한\x07");
+    assert_eq!(
+        output,
+        b"\x1b]1337;SetUserVar=ZELLIJ_SESSION_NAME=ZGV2\x07\x1b]1337;SetUserVar=ZELLIJ_SESSION_NAME=7ZWcBw==\x07"
+    );
+    let goodbye = terminal_teardown_message("", 24, false, false);
+    assert!(goodbye.contains("\x1b]1337;SetUserVar=ZELLIJ_SESSION_NAME=\x07"));
+}
 
 #[test]
 fn drag_registration_is_released_before_restoring_terminal_modes() {
