@@ -10,6 +10,7 @@ pub mod nested_session_modal;
 pub mod selection;
 pub mod sixel;
 pub mod terminal_character;
+pub(crate) mod text_sizing;
 
 mod active_panes;
 pub mod floating_panes;

@@ -5963,6 +5963,104 @@ fn create_grid_with_size_and_raw(rows: usize, cols: usize, content: &[u8]) -> Gr
     grid
 }
 
+#[test]
+fn osc66_incremental_damage_and_interrupted_st() {
+    let mut grid = create_grid_with_size_and_raw(
+        8,
+        24,
+        "\x1b[7;1H\x1b[H\x1b]66;s=3;👩‍💻\x1b\\\x1b]66;s=2;bad\x1b[0m!".as_bytes(),
+    );
+    assert_eq!(grid.viewport[0].columns[0].text(), "👩‍💻");
+    assert_eq!(grid.cursor.x, 7);
+    grid.read_changes(0, 0);
+    feed_bytes(&mut grid, b"\x1b[3;1HX");
+    let (chunks, _, _) = grid.read_changes(0, 0);
+    assert_eq!(chunks.iter().map(|c| c.y).collect::<Vec<_>>(), vec![0, 1, 2]);
+    assert!(grid.read_changes(0, 0).0.is_empty());
+    feed_bytes(&mut grid, b"\x1b[7;1HY");
+    let (chunks, _, _) = grid.read_changes(0, 0);
+    assert_eq!(chunks.iter().map(|c| c.y).collect::<Vec<_>>(), vec![6]);
+}
+
+#[test]
+fn osc66_reflow_copy_and_restore() {
+    let mut grid =
+        create_grid_with_size_and_raw(12, 12, "\x1b]66;s=2;가나\x07\r\n\r\nend".as_bytes());
+    assert_eq!(
+        grid.text_in_range(Position::new(0, 0), Position::new(0, 8))
+            .as_deref(),
+        Some("가나")
+    );
+    grid.change_size(12, 4);
+    assert_eq!(grid.viewport[0].columns[0].character, '가');
+    assert_eq!(grid.viewport[1].columns[0].text_size().unwrap().row, 1);
+    assert_eq!(grid.viewport[2].columns[0].character, '나');
+    assert_eq!(grid.viewport[3].columns[0].text_size().unwrap().row, 1);
+    assert_eq!(grid.cursor.y, 4);
+    grid.change_size(12, 1);
+    assert_eq!(grid.viewport[0].columns[0].width(), 1);
+    assert_eq!(grid.viewport[1].columns[0].character, '나');
+    grid.change_size(12, 12);
+    assert_eq!(grid.viewport[0].columns[1].width(), 4);
+    assert_eq!(grid.viewport[1].columns[1].text_size().unwrap().row, 1);
+    assert_eq!((grid.cursor.x, grid.cursor.y), (3, 2));
+    assert!(grid.dump_screen(false).contains("end"));
+}
+
+#[test]
+fn osc66_scrollback_and_bottom_edge() {
+    let mut grid = create_grid_with_size_and_raw(3, 12, b"old\r\nnext\r\n\x1b]66;s=2;Hi\x07");
+    assert_eq!((grid.cursor.x, grid.cursor.y), (4, 1));
+    feed_bytes(&mut grid, b"\r\n\r\n\r\n");
+    assert!(grid.dump_screen(true).contains("Hi"));
+    grid.scroll_up_one_line();
+    assert!(grid.viewport.iter().any(|r| r
+        .columns
+        .iter()
+        .any(|c| c.character == 'H' && c.text_size().is_some())));
+}
+
+#[test]
+fn osc66_mixed_width_wrap_and_overwrite() {
+    let mut grid = create_grid_with_size_and_raw(6, 6, "\x1b]66;s=2;가A\x07!".as_bytes());
+    assert_eq!((grid.cursor.x, grid.cursor.y), (1, 2));
+    assert_eq!(grid.viewport[0].columns[0].width(), 4);
+    assert_eq!(grid.viewport[1].columns[0].text_size().unwrap().row, 1);
+    feed_bytes(&mut grid, b"\x1b[2;2HX");
+    assert!(grid.viewport[1].columns[0].text_size().is_none());
+    assert_eq!(grid.viewport[1].columns[1].character, 'X');
+    assert_eq!(grid.viewport[1].width(), 6);
+}
+
+#[test]
+fn osc66_packed_fraction_and_semicolons() {
+    let mut grid = create_grid_with_size_and_raw(4, 30, b"");
+    let mut parser = vt_parser::Parser::new();
+    for byte in b"\x1b]66;w=2:n=1:d=2:h=2:v=1;ab;;;;;;;;;;;;;;;;;;\x1b\\!" {
+        parser.feed(&mut grid, &[*byte]);
+    }
+    let cell = &grid.viewport[0].columns[0];
+    assert_eq!(cell.text(), "ab;;;;;;;;;;;;;;;;;;");
+    let size = cell.text_size().unwrap();
+    assert_eq!((size.n, size.d, size.h, size.v), (1, 2, 2, 1));
+    assert_eq!(grid.cursor.x, 3);
+    assert!(grid.dump_screen(false).contains("ab;;;;;;;;;;;;;;;;;;!"));
+}
+
+#[test]
+fn osc66_rejects_invalid_without_losing_next_text() {
+    let mut grid = create_grid_with_size_and_raw(
+        4,
+        20,
+        b"\x1b]66;s=8;bad\x07\x1b]66;n=1:d=0;bad\x07\x1b]66;;bad\x18\x1b]66;;a\x01b\x07",
+    );
+    feed_bytes(
+        &mut grid,
+        format!("\x1b]66;;{}\x07ok", "a".repeat(4097)).as_bytes(),
+    );
+    assert_eq!(grid.dump_screen(false).trim(), "ok");
+}
+
 fn feed_bytes(grid: &mut Grid, bytes: &[u8]) {
     let mut vte_parser = vt_parser::Parser::new();
     vte_parser.feed(grid, bytes);

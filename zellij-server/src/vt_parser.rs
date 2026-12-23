@@ -241,6 +241,7 @@ enum State {
     DcsPassthrough,
     DcsIgnore,
     OscString,
+    Osc66Escape,
     IgnoredString,
 }
 
@@ -519,6 +520,13 @@ impl Parser {
         if self.osc_overflowed {
             return;
         }
+        // OSC 66 text may contain any number of literal semicolons.
+        if let Some(body) = self.osc.strip_prefix(b"66;") {
+            if let Some(i) = body.iter().position(|&b| b == b';') {
+                handler.osc_end(&[b"66", &body[..i], &body[i + 1..]], ended_by_bell);
+            }
+            return;
+        }
         let mut fields: [&[u8]; OSC_FIELD_LIMIT] = [&[]; OSC_FIELD_LIMIT];
         let mut count = 0;
         for (slot, field) in fields.iter_mut().zip(self.osc.split(|&byte| byte == b';')) {
@@ -532,6 +540,15 @@ impl Parser {
     fn step<H: Handler>(&mut self, handler: &mut H, byte: u8) {
         match self.state {
             State::OscString => return self.osc_byte(handler, byte),
+            State::Osc66Escape => {
+                if byte == b'\\' {
+                    self.osc_finish(handler, false);
+                    self.state = State::Ground;
+                    return;
+                }
+                // A different escape aborts the command. Process its final byte normally.
+                self.enter_escape();
+            },
             State::DcsPassthrough => return self.passthrough_byte(handler, byte),
             _ => {},
         }
@@ -662,7 +679,7 @@ impl Parser {
                 _ => {},
             },
             State::DcsIgnore | State::IgnoredString => {},
-            State::OscString | State::DcsPassthrough => unreachable!(),
+            State::OscString | State::Osc66Escape | State::DcsPassthrough => unreachable!(),
         }
     }
 
@@ -674,16 +691,23 @@ impl Parser {
                 self.state = State::Ground;
             },
             0x18 | 0x1a => {
-                self.osc_finish(handler, false);
+                if !self.osc.starts_with(b"66;") {
+                    self.osc_finish(handler, false);
+                }
                 handler.execute(byte);
                 self.state = State::Ground;
             },
+            ESC if self.osc.starts_with(b"66;") => self.state = State::Osc66Escape,
             ESC => {
                 self.osc_finish(handler, false);
                 self.enter_escape();
             },
+            0x00..=0x1f if self.osc.starts_with(b"66;") => self.osc_overflowed = true,
             0x00..=0x1f => {},
             _ if self.osc_overflowed => {},
+            _ if self.osc.len() >= 3 + 128 + 1 + 4096 && self.osc.starts_with(b"66;") => {
+                self.osc_overflowed = true
+            },
             _ if self.osc.len() >= OSC_BYTE_LIMIT => {
                 self.osc_overflowed = true;
                 self.osc = Vec::new();

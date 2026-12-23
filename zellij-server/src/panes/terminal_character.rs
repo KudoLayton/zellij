@@ -1266,6 +1266,27 @@ impl TerminalCharacter {
         }
     }
 
+    pub(crate) fn sized(
+        text: &str,
+        width: usize,
+        size: super::text_sizing::TextSize,
+        styles: RcCharacterStyles,
+    ) -> Option<Self> {
+        let mut chars = text.chars();
+        let mut cell = Self::new_with_width(chars.next()?, width as u8, styles);
+        let id = cluster_table::intern_with_size(chars.as_str(), Some(size))?;
+        cell.set_extra_value(EXTRA_TAG | id);
+        Some(cell)
+    }
+
+    #[inline]
+    pub(crate) fn text_size(&self) -> Option<super::text_sizing::TextSize> {
+        if !self.is_tagged() {
+            return None;
+        }
+        cluster_table::size(self.extra_value() & EXTRA_VALUE_MASK)
+    }
+
     pub fn from_cluster(cluster: &str, width: usize, styles: RcCharacterStyles) -> Option<Self> {
         let mut chars = cluster.chars();
         let first = chars.next()?;
@@ -1376,7 +1397,7 @@ impl TerminalCharacter {
                 if text.try_push_str(&existing).is_err() || text.try_push(c).is_err() {
                     return false;
                 }
-                match cluster_table::intern(&text) {
+                match cluster_table::intern_with_size(&text, self.text_size()) {
                     Some(new_id) => {
                         cluster_table::release(id);
                         self.set_extra_value(EXTRA_TAG | new_id);
