@@ -5964,6 +5964,41 @@ fn create_grid_with_size_and_raw(rows: usize, cols: usize, content: &[u8]) -> Gr
 }
 
 #[test]
+fn erased_wrapped_lines_stay_separate_when_scrolling_back() {
+    for (cols, rows) in [(106, 42), (138, 56), (106, 56), (138, 42)] {
+        for len in [106, 107, 120, 138, 139] {
+            let input = format!(
+                "{}\x1b[1;1H\x1b[2KLEFT\x1b[2;1H\x1b[2KRIGHT\x1b[3;1HTHIRD\x1b[{rows};1HBOTTOM",
+                "X".repeat(len)
+            );
+            let mut grid = create_grid_with_size_and_raw(rows, cols, input.as_bytes());
+            feed_bytes(&mut grid, b"\r\nNEW");
+            assert_eq!(row_to_string(&grid.viewport[0]).trim_end(), "RIGHT");
+            grid.scroll_up_one_line();
+            for (i, expected) in [(0, "LEFT"), (1, "RIGHT"), (2, "THIRD"), (rows - 1, "BOTTOM")] {
+                assert_eq!(
+                    row_to_string(&grid.viewport[i]).trim_end(),
+                    expected,
+                    "{cols}x{rows}, len={len}, row={i}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn erase_middle_of_wrapped_line_breaks_both_wraps_but_allows_new_wraps() {
+    let mut grid = create_grid_with_size_and_raw(6, 5, b"AAAAABBBBBCC\x1b[2;1H\x1b[2KX");
+    assert!(grid.viewport[1].is_canonical);
+    assert!(grid.viewport[2].is_canonical);
+    feed_bytes(&mut grid, b"YYYYZZ");
+    assert!(!grid.viewport[2].is_canonical);
+    grid.change_size(6, 10);
+    assert_eq!(row_to_string(&grid.viewport[0]).trim_end(), "AAAAA");
+    assert_eq!(row_to_string(&grid.viewport[1]).trim_end(), "XYYYYZZ");
+}
+
+#[test]
 fn osc66_overwritten_continuation_does_not_leave_a_plain_glyph() {
     let mut grid = create_grid_with_size_and_raw(6, 20, b"\x1b]66;s=3;Big\x07!");
     grid.read_changes(4, 2);

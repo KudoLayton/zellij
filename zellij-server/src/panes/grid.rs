@@ -3108,6 +3108,12 @@ impl Grid {
     pub fn clear_cursor_line(&mut self) {
         if let Some(viewport_line) = self.viewport.get_mut(self.cursor.y) {
             viewport_line.replace_columns(Vec::new());
+            // A soft wrap is stored on the continuation row. Disconnect both
+            // sides of the erased line so reflow cannot join unrelated text.
+            viewport_line.is_canonical = true;
+            if let Some(next_line) = self.viewport.get_mut(self.cursor.y + 1) {
+                next_line.is_canonical = true;
+            }
             self.output_buffer.update_line(self.cursor.y);
         }
     }
