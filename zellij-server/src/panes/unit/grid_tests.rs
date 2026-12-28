@@ -3114,6 +3114,70 @@ pub fn alternate_screen_change_size() {
 }
 
 #[test]
+fn alternate_resize_does_not_scroll_hidden_rows_back_into_view() {
+    for (event, expected) in [("\x1b[44;1H\n\n\n", ""), ("\x1b[44;106HAB", "B")] {
+        let mut grid = create_grid_with_size_and_raw(
+            65,
+            317,
+            b"\x1b[?1049h\x1b[2J\x1b[45;1HSTALE45\x1b[46;1HSTALE46\x1b[47;1HSTALE47",
+        );
+        grid.change_size(44, 106);
+        feed_bytes(&mut grid, b"\x1b[44;1Hfooter");
+        grid.read_changes(0, 0);
+        feed_bytes(&mut grid, event.as_bytes());
+        let (changes, _, _) = grid.read_changes(0, 0);
+        let bottom = changes.iter().find(|chunk| chunk.y == 43).unwrap();
+        let text: String = bottom
+            .terminal_characters
+            .iter()
+            .map(|c| c.character)
+            .collect();
+        assert_eq!(text.trim_end(), expected);
+        assert_eq!(grid.viewport.len(), 44);
+        assert!(!grid.dump_screen(false).contains("STALE"));
+        assert!(grid.lines_above.is_empty());
+    }
+}
+
+#[test]
+fn alternate_scroll_inserts_at_visible_bottom_regardless_of_buffer_length() {
+    for len in [1, 4] {
+        let mut grid = create_grid_with_size_and_raw(3, 10, b"\x1b[?1049h\x1b[3;1H");
+        grid.viewport.resize_with(len, || row_from_str("STALE"));
+        feed_bytes(&mut grid, b"\n");
+        assert_eq!(grid.viewport.len(), 3);
+        assert!(row_to_string(&grid.viewport[2]).trim().is_empty());
+        assert!(grid.lines_above.is_empty());
+    }
+}
+
+#[test]
+fn alternate_resize_clips_wide_cells_and_preserves_primary_history() {
+    let mut grid = create_grid_with_size_and_raw(4, 10, b"one\r\ntwo\r\nthree\r\nfour\r\nfive");
+    let primary = grid.dump_screen(true);
+    assert!(!grid.lines_above.is_empty());
+    feed_bytes(
+        &mut grid,
+        "\x1b[?1049h\x1b[2Jabc界OLD\x1b[4;10H\x1b7".as_bytes(),
+    );
+    for _ in 0..2 {
+        grid.change_size(2, 4);
+        assert_eq!(grid.cursor_coordinates(), Some((3, 1, true)));
+        feed_bytes(&mut grid, b"\x1b[H\x1b8");
+        assert_eq!(grid.cursor_coordinates(), Some((3, 1, true)));
+        grid.change_size(4, 10);
+        assert_eq!(row_to_string(&grid.viewport[0]).trim_end(), "abc");
+        assert!(grid
+            .viewport
+            .iter()
+            .skip(1)
+            .all(|r| row_to_string(r).trim().is_empty()));
+    }
+    feed_bytes(&mut grid, b"\x1b[?1049l");
+    assert_eq!(grid.dump_screen(true), primary);
+}
+
+#[test]
 pub fn fzf_fullscreen() {
     let mut vte_parser = vt_parser::Parser::new();
     let sixel_image_store = Rc::new(RefCell::new(SixelImageStore::default()));

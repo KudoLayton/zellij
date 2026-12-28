@@ -131,9 +131,9 @@ move_cursor_below_scroll_region grapheme=false size=7x13 a7480dbf0b357605
 move_cursor_below_scroll_region grapheme=true size=20x80 bb71ff432609b09f
 move_cursor_below_scroll_region grapheme=true size=7x13 a7480dbf0b357605
 ncmpcpp-wide-chars grapheme=false size=20x80 19306a424ddbb55c
-ncmpcpp-wide-chars grapheme=false size=7x13 a2996e6d3e47b24b
+ncmpcpp-wide-chars grapheme=false size=7x13 0545a0a6fbffea98
 ncmpcpp-wide-chars grapheme=true size=20x80 19306a424ddbb55c
-ncmpcpp-wide-chars grapheme=true size=7x13 a2996e6d3e47b24b
+ncmpcpp-wide-chars grapheme=true size=7x13 0545a0a6fbffea98
 nested-list-ui-component grapheme=false size=20x80 d966d48a8e1e76b8
 nested-list-ui-component grapheme=false size=7x13 b7f71e6369f7e3aa
 nested-list-ui-component grapheme=true size=20x80 d966d48a8e1e76b8
@@ -927,9 +927,9 @@ random seed 24301 case 131 grapheme=false size=7x13 9aeb72b1648cd7b5
 random seed 24301 case 131 grapheme=true size=20x80 534eb1a83a994419
 random seed 24301 case 131 grapheme=true size=7x13 2a45114daa63428f
 random seed 24301 case 132 grapheme=false size=20x80 c4a599a3d7cb251c
-random seed 24301 case 132 grapheme=false size=7x13 000dc7c5d90e77d3
+random seed 24301 case 132 grapheme=false size=7x13 105ecbc0bdb257b6
 random seed 24301 case 132 grapheme=true size=20x80 c4a599a3d7cb251c
-random seed 24301 case 132 grapheme=true size=7x13 2b9f46c8cc56de18
+random seed 24301 case 132 grapheme=true size=7x13 71f42ee73c77130b
 random seed 24301 case 133 grapheme=false size=20x80 408437a4e5d5f859
 random seed 24301 case 133 grapheme=false size=7x13 7f736fe820c62e4a
 random seed 24301 case 133 grapheme=true size=20x80 f239676422582c39
@@ -943,9 +943,9 @@ random seed 24301 case 135 grapheme=false size=7x13 08cea768f033fdd4
 random seed 24301 case 135 grapheme=true size=20x80 67616044c042e66d
 random seed 24301 case 135 grapheme=true size=7x13 08cea768f033fdd4
 random seed 24301 case 136 grapheme=false size=20x80 f7042eb152db316e
-random seed 24301 case 136 grapheme=false size=7x13 f2a2ee44488bd56a
+random seed 24301 case 136 grapheme=false size=7x13 7842359672cae8c5
 random seed 24301 case 136 grapheme=true size=20x80 f7042eb152db316e
-random seed 24301 case 136 grapheme=true size=7x13 f2a2ee44488bd56a
+random seed 24301 case 136 grapheme=true size=7x13 7842359672cae8c5
 random seed 24301 case 137 grapheme=false size=20x80 d73d964a77b550d0
 random seed 24301 case 137 grapheme=false size=7x13 d8bfde2a1ecbb635
 random seed 24301 case 137 grapheme=true size=20x80 bb4dcfeacb8335b0

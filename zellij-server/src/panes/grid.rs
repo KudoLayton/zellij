@@ -1959,8 +1959,26 @@ impl Grid {
         }
         self.invalidate_scroll_offset();
         if self.alternate_screen_state.is_some() {
-            // in alternate screen we do nothing but log the new size, the program in the terminal
-            // is in control now...
+            // The application owns the alternate screen layout. Clip it in place
+            // instead of reflowing it or moving discarded rows into scrollback.
+            self.viewport.truncate(new_rows);
+            if new_columns != self.width {
+                self.horizontal_tabstops = create_horizontal_tabstops(new_columns);
+            }
+            if new_columns < self.width {
+                for row in &mut self.viewport {
+                    row.truncate(new_columns);
+                }
+            }
+            for cursor in
+                std::iter::once(&mut self.cursor).chain(self.saved_cursor_position.iter_mut())
+            {
+                cursor.y = cursor.y.min(new_rows - 1);
+                // At unchanged width, x == width still represents a pending wrap.
+                if new_columns < self.width {
+                    cursor.x = cursor.x.min(new_columns - 1);
+                }
+            }
             self.height = new_rows;
             self.width = new_columns;
             self.set_scroll_region_to_viewport_size();
@@ -2809,8 +2827,11 @@ impl Grid {
         if scroll_region_bottom == self.height.saturating_sub(1) && scroll_region_top == 0 {
             if self.alternate_screen_state.is_none() {
                 self.transfer_rows_to_lines_above(1);
-            } else if !self.viewport.is_empty() {
+            } else {
                 self.viewport.pop_front();
+                // Append at the visible bottom even if the buffer was sparse or oversized.
+                self.viewport
+                    .resize_with(scroll_region_bottom, || Row::new().canonical());
             }
             self.viewport.push_back(new_row);
             self.selection.move_up(1);
