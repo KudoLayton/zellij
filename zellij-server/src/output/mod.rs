@@ -1217,6 +1217,64 @@ fn emit_kitty_local_media(
     Ok(true)
 }
 
+// The ANSI Kitty host can scale a source rectangle itself. Keep the full raster
+// resident for zoom, even when only a clipped part of a placement is visible.
+fn kitty_host_geometry(chunk: KittyImageChunk) -> (KittyImageChunk, Option<(usize, usize)>) {
+    let Some(key) = chunk.scaled_image else {
+        return (chunk, None);
+    };
+    // Upscaling gains no detail and can split one source pixel across chunks.
+    if key.source.width <= key.size.0 && key.source.height <= key.size.1 {
+        return (chunk, None);
+    }
+    // c/r only express whole cells. Keep the pixel-exact variant for partial
+    // cells and offsets, where rounding would paint into neighbouring content.
+    if chunk.cell_offset_x != 0 || chunk.cell_offset_y != 0 {
+        return (chunk, None);
+    }
+    let axis = |start: usize, len: usize, cell: usize, scaled: usize, source: usize| {
+        let end = start.checked_add(len)?;
+        if cell == 0 || len == 0 || len % cell != 0 || end > scaled {
+            return None;
+        }
+        // Map shared edges identically to avoid seams between adjacent chunks.
+        let edge = |px: usize| {
+            ((px as u128 * source as u128 + scaled as u128 / 2) / scaled as u128) as usize
+        };
+        let first = edge(start);
+        let last = edge(end);
+        (last > first).then_some((first, last - first, len / cell))
+    };
+    let x = axis(
+        chunk.source_px_x,
+        chunk.source_px_width,
+        chunk.cell_size.width,
+        key.size.0,
+        key.source.width,
+    );
+    let y = axis(
+        chunk.source_px_y,
+        chunk.source_px_height,
+        chunk.cell_size.height,
+        key.size.1,
+        key.source.height,
+    );
+    let (Some((x, width, cols)), Some((y, height, rows))) = (x, y) else {
+        return (chunk, None);
+    };
+    (
+        KittyImageChunk {
+            source_px_x: key.source.x + x,
+            source_px_y: key.source.y as usize + y,
+            source_px_width: width,
+            source_px_height: height,
+            scaled_image: None,
+            ..chunk
+        },
+        Some((cols, rows)),
+    )
+}
+
 fn serialize_kitty_frame(kitty_input: KittyFrameInput) -> Result<String> {
     let err_context = "failed to serialize kitty frame";
     let KittyFrameInput {
@@ -1314,7 +1372,8 @@ fn serialize_kitty_frame(kitty_input: KittyFrameInput) -> Result<String> {
             host_state.live_placements.remove(&key);
         }
         for (key, chunk) in current {
-            let variant = chunk.scaled_image;
+            let (placement, dest_cells) = kitty_host_geometry(chunk);
+            let variant = placement.scaled_image;
             let image_key = (chunk.internal_image_id, variant);
             let host_image_id = match host_state.transmitted.get(&image_key) {
                 Some(host_image_id) => *host_image_id,
@@ -1400,19 +1459,35 @@ fn serialize_kitty_frame(kitty_input: KittyFrameInput) -> Result<String> {
                     host_placement_id
                 },
             };
+            if let Some((old_id, _, old_image)) = existing {
+                if old_image != host_image_id {
+                    write!(
+                        out,
+                        "\u{1b}_Ga=d,q=2,d=i,i={},p={}\u{1b}\\",
+                        old_image, old_id
+                    )
+                    .context(err_context)?;
+                }
+            }
             vte_goto_instruction(chunk.cell_x, chunk.cell_y, &mut out).context(err_context)?;
             write!(
                 out,
-                "\u{1b}_Ga=p,q=2,i={},p={},x={},y={},w={},h={},X={},Y={},z={},C=1\u{1b}\\",
+                "\u{1b}_Ga=p,q=2,i={},p={},x={},y={},w={},h={}",
                 host_image_id,
                 host_placement_id,
-                chunk.source_px_x,
-                chunk.source_px_y,
-                chunk.source_px_width,
-                chunk.source_px_height,
-                chunk.cell_offset_x,
-                chunk.cell_offset_y,
-                chunk.z_index
+                placement.source_px_x,
+                placement.source_px_y,
+                placement.source_px_width,
+                placement.source_px_height,
+            )
+            .context(err_context)?;
+            if let Some((columns, rows)) = dest_cells {
+                write!(out, ",c={},r={}", columns, rows).context(err_context)?;
+            }
+            write!(
+                out,
+                ",X={},Y={},z={},C=1\u{1b}\\",
+                chunk.cell_offset_x, chunk.cell_offset_y, chunk.z_index
             )
             .context(err_context)?;
             host_state.live_placements.insert(

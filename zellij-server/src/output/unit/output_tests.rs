@@ -1516,6 +1516,10 @@ fn kitty_chunk(
         cell_offset_y: 0,
         z_index: 0,
         scaled_image: None,
+        cell_size: SizeInPixels {
+            width: 10,
+            height: 20,
+        },
         placement_uid,
     }
 }
@@ -1692,7 +1696,57 @@ fn kitty_local_media_writes_the_pixels_to_a_file_the_client_can_read() {
 }
 
 #[test]
-fn kitty_local_media_carries_the_scaled_variant_when_the_chunk_names_one() {
+fn kitty_host_reuses_original_for_scaled_and_clipped_placements() {
+    let parts = create_test_kitty_parts();
+    let internal = store_test_kitty_image(&parts.0, 120, 100);
+    let mut chunk = kitty_chunk(internal, 1, 0, 0);
+    chunk.scaled_image = Some(ScaledImageKey {
+        source: PixelRect {
+            x: 10,
+            y: 5,
+            width: 90,
+            height: 80,
+        },
+        size: (30, 40),
+    });
+    let frame = run_kitty_frame(&parts, vec![chunk], None);
+    assert!(frame.contains(",s=120,v=100,"));
+    assert!(frame.contains(",x=10,y=5,w=90,h=80,c=3,r=2,"));
+    chunk.source_px_x = 10;
+    chunk.source_px_y = 20;
+    chunk.source_px_width = 20;
+    chunk.source_px_height = 20;
+    let frame = run_kitty_frame(&parts, vec![chunk], None);
+    assert!(!frame.contains("_Ga=t"));
+    assert!(frame.contains(",x=40,y=45,w=60,h=40,c=2,r=1,"));
+    let frame = run_kitty_frame(&parts, vec![chunk], None);
+    assert!(!frame.contains("_Ga=p"));
+}
+
+#[test]
+fn kitty_local_media_keeps_original_pixels_for_zoom() {
+    let parts = create_test_kitty_parts_with_local_media();
+    let internal = store_test_kitty_image(&parts.0, 90, 80);
+    let mut chunk = kitty_chunk(internal, 1, 0, 0);
+    chunk.scaled_image = Some(ScaledImageKey {
+        source: PixelRect {
+            x: 0,
+            y: 0,
+            width: 90,
+            height: 80,
+        },
+        size: (30, 40),
+    });
+    let frame = run_kitty_frame(&parts, vec![chunk], None);
+    let (_, path, size) = kitty_media_reference(&frame);
+    assert_eq!(size, 90 * 80 * 4);
+    assert_eq!(std::fs::read(&path).unwrap(), vec![255; size]);
+    assert!(frame.contains(",w=90,h=80,c=3,r=2,"));
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn kitty_local_media_keeps_scaled_variant_for_partial_cells() {
     let parts = create_test_kitty_parts_with_local_media();
     let internal = store_test_kitty_image(&parts.0, 30, 40);
     let key = ScaledImageKey {
@@ -1710,6 +1764,8 @@ fn kitty_local_media_carries_the_scaled_variant_when_the_chunk_names_one() {
         .add_scaled_variant(internal, key, vec![7u8; 20 * 30 * 4]);
     let mut chunk = kitty_chunk(internal, 1, 0, 0);
     chunk.scaled_image = Some(key);
+    chunk.source_px_width = 20;
+    chunk.source_px_height = 30;
 
     let frame = run_kitty_frame(&parts, vec![chunk], None);
     let (_, path, size) = kitty_media_reference(&frame);
@@ -2287,7 +2343,7 @@ fn kitty_cropped_placements_preserve_pixels_after_cell_resize() {
         }
         let mut host_images = HashMap::new();
         let mut host_placements = std::collections::BTreeMap::<u32, KittyCommand>::new();
-        for size in [(10, 20), (15, 30)] {
+        for size in [(10, 20), (15, 30), (5, 10)] {
             *cell.borrow_mut() = Some(SizeInPixels {
                 width: size.0,
                 height: size.1,
@@ -2316,10 +2372,22 @@ fn kitty_cropped_placements_preserve_pixels_after_cell_resize() {
                 }
             }
             assert_eq!(host_placements.len(), 4);
-            assert_eq!(host_images.len(), if scaled { 4 } else { 1 });
+            let host_scales = scaled && size == (5, 10);
+            assert_eq!(
+                host_images.len(),
+                if scaled && !host_scales { 4 } else { 1 }
+            );
             for (i, command) in host_placements.values().enumerate() {
                 let image = &host_images[&command.image_id.unwrap()];
-                let expected_size = if scaled { size } else { (10, 20) };
+                if host_scales {
+                    assert_eq!((image.width, image.height), (20, 40));
+                    assert_eq!((command.columns, command.rows), (1, 1));
+                }
+                let expected_size = if scaled && !host_scales {
+                    size
+                } else {
+                    (10, 20)
+                };
                 assert_eq!(
                     (command.source_w as usize, command.source_h as usize),
                     expected_size

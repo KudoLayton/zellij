@@ -19,6 +19,7 @@ pub struct KittyImageChunk {
     pub cell_offset_y: u32,
     pub z_index: i32,
     pub scaled_image: Option<ScaledImageKey>,
+    pub cell_size: SizeInPixels,
     pub placement_uid: u64,
 }
 
@@ -1105,6 +1106,7 @@ impl KittyGrid {
                             cell_offset_y: placement.cell_offset.1,
                             z_index: placement.z_index,
                             scaled_image: placement.scaled_image(),
+                            cell_size: character_cell_size,
                             placement_uid: placement.placement_uid,
                         });
                     }
