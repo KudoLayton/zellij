@@ -9,6 +9,8 @@ mod os_input_output_windows;
 mod terminal_cleanup;
 #[cfg(windows)]
 mod windows_console_writer;
+#[cfg(any(windows, test))]
+mod windows_ssh;
 use terminal_cleanup::TerminalCleanupGuard;
 
 pub mod cli_client;
@@ -1557,6 +1559,10 @@ pub fn start_client(
     let mut exit_msg = String::new();
     publish_session_name(&mut *os_input.get_stdout_writer(), &own_session_name);
     let mut host_status_writer = host_status::HostStatusWriter::default();
+    #[cfg(windows)]
+    let ssh_console = windows_ssh::enabled(os_input.stdout_is_terminal(), |key| {
+        os_input.env_variable(key)
+    });
     let mut synchronised_output = match os_input.env_variable("TERM").as_deref() {
         Some("alacritty") => Some(SyncOutput::DCS),
         _ => None,
@@ -1587,6 +1593,8 @@ pub fn start_client(
                 publish_session_name(&mut *os_input.get_stdout_writer(), &name);
             },
             ClientInstruction::Render(output) => {
+                #[cfg(windows)]
+                let output = windows_ssh::prepare(&output, ssh_console);
                 let mut stdout = os_input.get_stdout_writer();
                 if let Err(e) = write_render_output(&mut *stdout, &output, synchronised_output) {
                     let message = format!("Failed to write to the terminal: {}", e);
